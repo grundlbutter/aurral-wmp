@@ -369,10 +369,13 @@ fun ActivityScreen(nav: NavHostController) {
     Column(Modifier.fillMaxSize()) {
         GlassTopBar("Activity")
         if (Library.phoneOnly) {
-            NeedsAurral("Activity")
+            PhoneJobs()
+            NeedsAurral("Aurral's download queue")
             return@Column
         }
         Toggle(listOf("Queue", "History"), view) { view = it }
+        if (!history) PhoneJobs()
+        if (!history) RailHeading("On Aurral")
         val (load, reload) = rememberLoad("activity", history) { Online.activity(history) }
         LaunchedEffect(history, load is Load.Done) {
             while (!history && load is Load.Done) {
