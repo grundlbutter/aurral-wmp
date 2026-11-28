@@ -23,7 +23,9 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.Explore
+import androidx.compose.material.icons.filled.People
 import androidx.compose.material.icons.filled.LibraryMusic
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
@@ -49,6 +51,8 @@ import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
 import androidx.navigation.NavHostController
+import androidx.navigation.NavType
+import androidx.navigation.navArgument
 import androidx.navigation.compose.NavHost
 import androidx.navigation.compose.composable
 import androidx.navigation.compose.currentBackStackEntryAsState
@@ -121,8 +125,21 @@ private data class Tab(val route: String, val label: String, val icon: ImageVect
 
 private val tabs = listOf(
     Tab("library", "Library", Icons.Filled.LibraryMusic),
-    Tab("favorites", "Favorites", Icons.Filled.Favorite),
+    Tab("discover", "Discover", Icons.Filled.Explore),
+    Tab("activity", "Activity", Icons.Filled.Download),
+    Tab("friends", "Friends", Icons.Filled.People),
     Tab("settings", "Settings", Icons.Filled.Settings),
+)
+
+/** Pages opened from a tab, so the tab stays lit while they're open. */
+private val tabOf = mapOf(
+    "artist" to "library",
+    "album" to "library",
+    "playlist" to "library",
+    "search" to "library",
+    "favorites" to "library",
+    "person" to "friends",
+    "friend" to "friends",
 )
 
 @Composable
@@ -138,7 +155,15 @@ private fun AppShell() {
                 composable("album/{id}") { AlbumScreen(nav, it.arguments?.getString("id").orEmpty()) }
                 composable("playlist/{id}") { PlaylistScreen(nav, it.arguments?.getString("id").orEmpty()) }
                 composable("favorites") { FavoritesScreen(nav) }
-                composable("search") { SearchScreen(nav) }
+                composable(
+                    "search?q={q}",
+                    arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" }),
+                ) { SearchScreen(nav, it.arguments?.getString("q").orEmpty()) }
+                composable("discover") { DiscoverScreen(nav) }
+                composable("activity") { ActivityScreen(nav) }
+                composable("friends") { FriendsScreen(nav) }
+                composable("person/{name}") { PersonScreen(nav, it.arguments?.getString("name").orEmpty()) }
+                composable("friend/{handle}") { FriendScreen(nav, it.arguments?.getString("handle").orEmpty()) }
                 composable("settings") { SettingsScreen(nav) }
                 composable("settings/account") {
                     SignInScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
@@ -150,8 +175,8 @@ private fun AppShell() {
             MiniPlayer(onOpen = { nav.navigate("playing") })
             NavigationBar(containerColor = Glass.NavBar, tonalElevation = 0.dp) {
                 tabs.forEach { tab ->
-                    val selected = route?.substringBefore('/') == tab.route ||
-                        (tab.route == "library" && route?.substringBefore('/') in setOf("artist", "album", "playlist", "search"))
+                    val base = route?.substringBefore('/')?.substringBefore('?')
+                    val selected = base == tab.route || tabOf[base] == tab.route
                     NavigationBarItem(
                         selected = selected,
                         onClick = {

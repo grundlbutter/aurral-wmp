@@ -79,6 +79,8 @@ class AurralApp : Application(), ImageLoaderFactory {
 
     fun api(): SubsonicClient? = accounts.state.value?.let { SubsonicClient(it, http) }
 
+    fun appApi(): org.aurral.android.api.AppApi? = accounts.state.value?.let { org.aurral.android.api.AppApi(it, http) }
+
     companion object {
         lateinit var instance: AurralApp
             private set

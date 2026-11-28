@@ -59,6 +59,8 @@ import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
+import androidx.compose.ui.layout.onSizeChanged
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
@@ -68,9 +70,11 @@ import androidx.compose.ui.unit.sp
 import androidx.navigation.NavHostController
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import org.aurral.android.api.CatalogSearch
+import org.aurral.android.api.Online
 import org.aurral.android.sync.SyncWorker
 
-private val tabNames = listOf("Artists", "Albums", "Playlists")
+private val tabNames = listOf("Artists", "Albums", "Playlists", "Favorites")
 
 /** The light glass band with the search field, like the top of the web app. */
 @Composable
@@ -172,6 +176,9 @@ private fun <T> Loaded(load: Load<Sourced<T>>, retry: () -> Unit, content: @Comp
 private fun CollectionHeader(title: String, count: Int?) {
     val player = LocalPlayer.current
     val scope = rememberCoroutineScope()
+    var switchWidth by remember { mutableIntStateOf(0) }
+    val density = LocalDensity.current
+    Column {
     Row(Modifier.fillMaxWidth().padding(start = 16.dp, end = 8.dp, top = 16.dp, bottom = 8.dp), verticalAlignment = Alignment.CenterVertically) {
         PlayCircle(44.dp, enabled = player != null, light = true) {
             scope.launch { runCatching { Library.shuffleAll() }.getOrNull()?.let { player?.playTracks(it, shuffle = true) } }
@@ -190,6 +197,7 @@ private fun CollectionHeader(title: String, count: Int?) {
                 .background(if (on) Glass.Selected else Color.Transparent)
                 .border(1.dp, if (on) Glass.Aqua else Glass.Line, RoundedCornerShape(4.dp))
                 .clickable { Library.phoneOnly = !on }
+                .onSizeChanged { switchWidth = it.width }
                 .padding(horizontal = 10.dp, vertical = 6.dp),
             verticalAlignment = Alignment.CenterVertically,
         ) {
@@ -197,6 +205,8 @@ private fun CollectionHeader(title: String, count: Int?) {
             Spacer(Modifier.width(4.dp))
             Text("On phone", fontSize = 13.sp, color = if (on) Glass.Aqua else Glass.Muted)
         }
+    }
+    OfflinePrompt(Library.showOfflinePrompt, 8.dp + with(density) { (switchWidth / 2).toDp() }, Modifier.padding(bottom = 8.dp))
     }
 }
 
@@ -208,6 +218,7 @@ fun LibraryHome(nav: NavHostController) {
         when (tab) {
             "Artists" -> ArtistsTab(nav)
             "Albums" -> AlbumsTab(nav)
+            "Favorites" -> FavoritesScreen(nav, band = false)
             else -> PlaylistsTab(nav)
         }
     }
@@ -453,12 +464,12 @@ fun PlaylistScreen(nav: NavHostController, id: String) {
 }
 
 @Composable
-fun FavoritesScreen(nav: NavHostController) {
+fun FavoritesScreen(nav: NavHostController, band: Boolean = true) {
     val (load, retry) = rememberLoad("favorites", Library.phoneOnly) { Library.favorites() }
     val synced = rememberSynced()
     val player = LocalPlayer.current
     Column(Modifier.fillMaxSize()) {
-        TopBand(nav)
+        if (band) TopBand(nav)
         if (load !is Load.Done) {
             Loaded(load, retry) { _, _ -> }
             return@Column
@@ -521,11 +532,13 @@ private fun DetailHeader(title: String, subtitle: String?, artwork: Any?, tracks
 }
 
 @Composable
-fun SearchScreen(nav: NavHostController) {
-    var query by rememberSaveable { mutableStateOf("") }
+fun SearchScreen(nav: NavHostController, initial: String = "") {
+    var query by rememberSaveable { mutableStateOf(initial) }
+    val picks = remember { Picks() }
+    val scope = rememberCoroutineScope()
     var debounced by remember { mutableStateOf(query.trim()) }
     val focus = remember { FocusRequester() }
-    LaunchedEffect(Unit) { runCatching { focus.requestFocus() } }
+    LaunchedEffect(Unit) { if (initial.isEmpty()) runCatching { focus.requestFocus() } }
     LaunchedEffect(query) {
         delay(350)
         debounced = query.trim()
@@ -568,9 +581,13 @@ fun SearchScreen(nav: NavHostController) {
         }
         val hits = load.value.value
         val tracks = remember(hits, synced) { hits.tracks.withSynced(synced) }
+        val online = !load.value.offline && !Library.phoneOnly
+        val (catalog, _) = rememberLoad("catalog", debounced, online) {
+            if (online) Online.search(debounced) else CatalogSearch()
+        }
         LazyColumn(Modifier.fillMaxSize()) {
             item { OfflineNote(load.value.offline) }
-            if (hits.artists.isEmpty() && hits.albums.isEmpty() && tracks.isEmpty()) item { Message("Nothing found") }
+            if (hits.artists.isEmpty() && hits.albums.isEmpty() && tracks.isEmpty()) item { Message("Nothing in your Library matches.") }
             if (hits.artists.isNotEmpty()) item { SectionTitle("Artists") }
             items(hits.artists, key = { "artist:" + it.id }) { artist ->
                 Row(
@@ -592,6 +609,8 @@ fun SearchScreen(nav: NavHostController) {
             itemsIndexed(tracks, key = { _, track -> "song:" + track.id }) { index, track ->
                 TrackRow(track, showArtwork = true, showArtist = true) { player?.playTracks(tracks, index) }
             }
+            if (online) catalogResults(catalog, picks) { scope.launch { downloadFromCatalog(it) } }
         }
     }
+    PickDialogs(picks, nav)
 }

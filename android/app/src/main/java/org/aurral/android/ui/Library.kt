@@ -4,6 +4,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
+import kotlinx.coroutines.launch
 import org.aurral.android.AurralApp
 import org.aurral.android.api.Album
 import org.aurral.android.api.Song
@@ -44,6 +47,39 @@ data class Sourced<T>(val value: T, val offline: Boolean)
 object Library {
     var phoneOnly by mutableStateOf(false)
 
+    /** Aurral failed or took over [SLOW_MS] to answer: offer to switch to On phone. */
+    var unreachable by mutableStateOf(false)
+        private set
+
+    /** Dismissed once, the prompt stays away until Aurral answers again. */
+    var promptDismissed by mutableStateOf(false)
+
+    val showOfflinePrompt get() = unreachable && !promptDismissed && !phoneOnly
+
+    private const val SLOW_MS = 5_000L
+
+    /** Runs a call to Aurral, flagging it unreachable when it fails or is slow. */
+    suspend fun <T> watched(call: suspend () -> T): T = coroutineScope {
+        val slow = launch {
+            delay(SLOW_MS)
+            unreachable = true
+        }
+        try {
+            call().also {
+                unreachable = false
+                promptDismissed = false
+            }
+        } catch (e: IOException) {
+            // Any answer from Aurral, even an error, means it can be reached.
+            val answered = e is org.aurral.android.api.AppApiException ||
+                (e is org.aurral.android.api.SubsonicException && e.code != null)
+            unreachable = !answered
+            throw e
+        } finally {
+            slow.cancel()
+        }
+    }
+
     private val app get() = AurralApp.instance
     private val dao get() = app.db.library()
 
@@ -51,7 +87,7 @@ object Library {
         val api = app.api()
         if (!phoneOnly && api != null) {
             try {
-                return Sourced(server(api), offline = false)
+                return Sourced(watched { server(api) }, offline = false)
             } catch (e: CancellationException) {
                 throw e
             } catch (e: IOException) {
