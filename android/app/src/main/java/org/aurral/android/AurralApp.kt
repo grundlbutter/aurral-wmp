@@ -65,6 +65,7 @@ class AurralApp : Application(), ImageLoaderFactory {
         db = Room.databaseBuilder(this, AurralDb::class.java, "aurral.db").addMigrations(AurralDb.MIGRATION_1_2).build()
         scrobbles = Scrobbles(this)
         SyncScheduler.applySchedule(this)
+        org.aurral.android.sync.PendingSync.resume(this)
     }
 
     /** Songs streamed from Aurral, so a played song can be saved to the phone without downloading it again. */

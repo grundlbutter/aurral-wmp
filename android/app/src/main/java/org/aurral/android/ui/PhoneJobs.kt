@@ -33,6 +33,7 @@ import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import org.aurral.android.AurralApp
 import org.aurral.android.sync.Compression
+import org.aurral.android.sync.PendingSync
 import org.aurral.android.sync.SyncScheduler
 
 /** Work running or waiting on this phone: the music sync and compressing. Shows nothing when both are idle. */
@@ -54,7 +55,8 @@ fun PhoneJobs() {
     val compressRunning = compressing.firstOrNull { it.state == WorkInfo.State.RUNNING }
     val compressQueued = compressRunning == null && compressing.any { it.state == WorkInfo.State.ENQUEUED }
     val compressHeld = compressRunning == null && !compressQueued && compress.pending
-    if (syncRunning == null && !syncQueued && compressRunning == null && !compressQueued && !compressHeld) return
+    val waiting by PendingSync.state.collectAsStateWithLifecycle()
+    if (syncRunning == null && !syncQueued && compressRunning == null && !compressQueued && !compressHeld && waiting.isEmpty()) return
 
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         RailHeading("On this phone")
@@ -69,6 +71,18 @@ fun PhoneJobs() {
             )
         } else if (syncQueued) {
             JobCard(Icons.Filled.Sync, "Sync queued", if (options.wifiOnly) "Waiting for Wi-Fi" else "Starts when Android allows", null, running = false)
+        }
+        waiting.forEach { wanted ->
+            val name = if (wanted.kind == PendingSync.ALBUM) "${wanted.title} by ${wanted.artist}" else wanted.artist
+            JobCard(
+                Icons.Filled.Sync,
+                "Waiting to sync: $name",
+                if (wanted.selected) "Syncing what's downloaded so far; the rest follows" else "Syncs once Aurral has downloaded it",
+                null,
+                running = false,
+            ) {
+                TextButton(onClick = { PendingSync.forget(wanted) }) { Text("Don't sync", color = Glass.Muted) }
+            }
         }
         when {
             compressRunning != null -> {

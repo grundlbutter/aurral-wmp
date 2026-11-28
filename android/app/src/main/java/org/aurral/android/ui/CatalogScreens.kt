@@ -17,6 +17,7 @@ import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Download
+import androidx.compose.material.icons.filled.DownloadForOffline
 import androidx.compose.material.icons.filled.LibraryAdd
 import androidx.compose.material.icons.filled.PlayArrow
 import androidx.compose.material3.Button
@@ -38,11 +39,14 @@ import androidx.navigation.NavHostController
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import org.aurral.android.AurralApp
 import org.aurral.android.api.AlbumTrack
 import org.aurral.android.api.CatalogItem
 import org.aurral.android.api.Online
 import org.aurral.android.api.ReleaseGroup
 import org.aurral.android.api.ReleaseGroupDetails
+import org.aurral.android.sync.PendingSync
+import org.aurral.android.sync.WantedSync
 
 private val shelfNames = linkedMapOf(
     "Album" to "Albums",
@@ -92,16 +96,34 @@ private fun PreviewRow(track: TrackUi, numbered: Boolean, onPlay: () -> Unit, on
 }
 
 @Composable
-private fun ActionButtons(primary: String, primaryEnabled: Boolean, onPrimary: () -> Unit, canPreview: Boolean, onPreview: () -> Unit) {
-    Row(Modifier.padding(horizontal = 16.dp, vertical = 12.dp), horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-        Button(
-            onClick = onPrimary,
-            enabled = primaryEnabled,
-            colors = ButtonDefaults.buttonColors(containerColor = Glass.Aqua, contentColor = Glass.Text),
-        ) {
-            Icon(Icons.Filled.LibraryAdd, null, Modifier.size(18.dp))
-            Spacer(Modifier.width(6.dp))
-            Text(primary)
+private fun ActionButtons(
+    primary: String,
+    andSync: String,
+    enabled: Boolean,
+    onPrimary: (sync: Boolean) -> Unit,
+    canPreview: Boolean,
+    onPreview: () -> Unit,
+) {
+    Column(Modifier.padding(horizontal = 16.dp, vertical = 12.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            Button(
+                onClick = { onPrimary(false) },
+                enabled = enabled,
+                colors = ButtonDefaults.buttonColors(containerColor = Glass.Aqua, contentColor = Glass.Text),
+            ) {
+                Icon(Icons.Filled.LibraryAdd, null, Modifier.size(18.dp))
+                Spacer(Modifier.width(6.dp))
+                Text(primary)
+            }
+            Button(
+                onClick = { onPrimary(true) },
+                enabled = enabled,
+                colors = ButtonDefaults.buttonColors(containerColor = Glass.Selected, contentColor = Glass.Text),
+            ) {
+                Icon(Icons.Filled.DownloadForOffline, null, Modifier.size(18.dp), tint = Glass.Sky)
+                Spacer(Modifier.width(6.dp))
+                Text(andSync)
+            }
         }
         OutlinedButton(onClick = onPreview, enabled = canPreview) {
             Icon(Icons.Filled.PlayArrow, null, Modifier.size(18.dp), tint = Glass.Text)
@@ -155,10 +177,26 @@ fun CatalogArtistScreen(nav: NavHostController, mbid: String, name: String) {
                 }
                 item {
                     ActionButtons(
-                        "Add to Library",
-                        primaryEnabled = true,
-                        onPrimary = {
-                            scope.launch { attempt("Added $artistName and monitoring them. Follow the downloads in Activity.") { Online.addArtist(mbid, artistName) } }
+                        "Add",
+                        "Add & sync",
+                        enabled = true,
+                        onPrimary = { sync ->
+                            scope.launch {
+                                val done = if (sync) {
+                                    "Added $artistName. Their music syncs to this phone as it downloads."
+                                } else {
+                                    "Added $artistName and monitoring them. Follow the downloads in Activity."
+                                }
+                                attempt(done) {
+                                    Online.addArtist(mbid, artistName)
+                                    if (sync) {
+                                        PendingSync.add(
+                                            AurralApp.instance,
+                                            WantedSync(PendingSync.ARTIST, mbid, artistName, artistName, System.currentTimeMillis()),
+                                        )
+                                    }
+                                }
+                            }
                         },
                         canPreview = player != null && previews.any { it.streamUrl != null },
                         onPreview = { player?.playTracks(previews) },
@@ -271,12 +309,24 @@ fun CatalogAlbumScreen(nav: NavHostController, mbid: String, artistMbid: String,
                 }
                 item {
                     ActionButtons(
-                        "Request album",
-                        primaryEnabled = byMbid.isNotBlank() && albumTitle.isNotBlank(),
-                        onPrimary = {
+                        "Request",
+                        "Request & sync",
+                        enabled = byMbid.isNotBlank() && albumTitle.isNotBlank(),
+                        onPrimary = { sync ->
                             scope.launch {
-                                attempt("Requested $albumTitle. Follow it in Activity.") {
+                                val done = if (sync) {
+                                    "Requested $albumTitle. It syncs to this phone once it's downloaded."
+                                } else {
+                                    "Requested $albumTitle. Follow it in Activity."
+                                }
+                                attempt(done) {
                                     Online.requestAlbum(mbid, albumTitle, byMbid, byName)
+                                    if (sync) {
+                                        PendingSync.add(
+                                            AurralApp.instance,
+                                            WantedSync(PendingSync.ALBUM, mbid, albumTitle, byName, System.currentTimeMillis()),
+                                        )
+                                    }
                                 }
                             }
                         },

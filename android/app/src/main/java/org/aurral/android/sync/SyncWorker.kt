@@ -55,6 +55,12 @@ object SyncScheduler {
         WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
     }
 
+    /** Syncs once the sync running now, if any, is done, so new picks are included without cutting it short. */
+    fun syncAfterCurrent(context: Context) {
+        val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints(context)).addTag(TAG).addTag(NOW).build()
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+    }
+
     fun applySchedule(context: Context) {
         val app = context.applicationContext as AurralApp
         val work = WorkManager.getInstance(context)

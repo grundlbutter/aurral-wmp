@@ -277,6 +277,9 @@ object Online {
         load<ActivityPage>("requests/page", "view" to if (history) "history" else "queue", "limit" to "50")
     }
 
+    /** Aurral's download queue, for background checks that shouldn't raise the offline prompt. */
+    suspend fun queue(): List<ActivityItem> = load<ActivityPage>("requests/page", "view" to "queue", "limit" to "100").items
+
     suspend fun cancel(jobId: String) {
         api().post("playlists/jobs/${Uri.encode(jobId)}/cancel")
     }
