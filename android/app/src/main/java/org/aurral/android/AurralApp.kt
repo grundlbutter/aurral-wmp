@@ -16,7 +16,13 @@ import org.aurral.android.api.SubsonicClient
 import org.aurral.android.data.AurralDb
 import org.aurral.android.playback.Scrobbles
 import org.aurral.android.sync.SyncScheduler
+import java.io.File
 import java.util.concurrent.TimeUnit
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
+import androidx.media3.database.StandaloneDatabaseProvider
+import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
+import androidx.media3.datasource.cache.SimpleCache
 
 class AurralApp : Application(), ImageLoaderFactory {
     lateinit var accounts: AccountStore
@@ -54,9 +60,19 @@ class AurralApp : Application(), ImageLoaderFactory {
         instance = this
         accounts = AccountStore(this)
         syncOptions = SyncOptionsStore(this)
-        db = Room.databaseBuilder(this, AurralDb::class.java, "aurral.db").build()
+        db = Room.databaseBuilder(this, AurralDb::class.java, "aurral.db").addMigrations(AurralDb.MIGRATION_1_2).build()
         scrobbles = Scrobbles(this)
         SyncScheduler.applySchedule(this)
+    }
+
+    /** Songs streamed from Aurral, so a played song can be saved to the phone without downloading it again. */
+    @get:OptIn(UnstableApi::class)
+    val audioCache: SimpleCache by lazy {
+        SimpleCache(
+            File(cacheDir, "audio"),
+            LeastRecentlyUsedCacheEvictor(1024L * 1024 * 1024),
+            StandaloneDatabaseProvider(this),
+        )
     }
 
     override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient(http).build()
@@ -117,6 +133,7 @@ data class SyncOptions(
     val wifiOnly: Boolean = true,
     val daily: Boolean = true,
     val removeUnselected: Boolean = true,
+    val keepPlayed: Boolean = true,
     val lastSyncAt: Long = 0,
     val lastResult: String? = null,
 )
@@ -130,6 +147,7 @@ class SyncOptionsStore(context: Context) {
         wifiOnly = prefs.getBoolean("wifiOnly", true),
         daily = prefs.getBoolean("daily", true),
         removeUnselected = prefs.getBoolean("removeUnselected", true),
+        keepPlayed = prefs.getBoolean("keepPlayed", true),
         lastSyncAt = prefs.getLong("lastSyncAt", 0),
         lastResult = prefs.getString("lastResult", null),
     )
@@ -140,6 +158,7 @@ class SyncOptionsStore(context: Context) {
             .putBoolean("wifiOnly", next.wifiOnly)
             .putBoolean("daily", next.daily)
             .putBoolean("removeUnselected", next.removeUnselected)
+            .putBoolean("keepPlayed", next.keepPlayed)
             .putLong("lastSyncAt", next.lastSyncAt)
             .putString("lastResult", next.lastResult)
             .apply()

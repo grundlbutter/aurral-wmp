@@ -81,6 +81,9 @@ private data class ArtistIndexes(val index: List<ArtistIndex> = emptyList())
 private data class PlaylistList(val playlist: List<Playlist> = emptyList())
 
 @Serializable
+private data class SongList(val song: List<Song> = emptyList())
+
+@Serializable
 private data class AlbumList(val album: List<Album> = emptyList())
 
 @Serializable
@@ -199,7 +202,16 @@ class SubsonicClient(private val account: Account, private val http: OkHttpClien
         call("scrobble", "id" to id, "time" to playedAt.toString(), "submission" to "true")
     }
 
+    suspend fun randomSongs(size: Int = 200): List<Song> =
+        call("getRandomSongs", "size" to size.toString()).field("randomSongs", SongList()).song
+
+    suspend fun song(id: String): Song =
+        json.decodeFromJsonElement(call("getSong", "id" to id)["song"] ?: throw notFound())
+
     fun streamUrl(id: String) = url("stream", "id" to id).toString()
+
+    /** The original file. The player streams this, so what it caches can be saved as the synced copy. */
+    fun downloadUrl(id: String) = url("download", "id" to id).toString()
 
     fun coverUrl(id: String, size: Int = 300) = url("getCoverArt", "id" to id, "size" to size.toString()).toString()
 

@@ -23,10 +23,11 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.statusBarsPadding
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
-import androidx.compose.material.icons.filled.Cloud
-import androidx.compose.material.icons.filled.PhoneAndroid
-import androidx.compose.material.icons.filled.Sync
+import androidx.compose.material.icons.filled.Favorite
+import androidx.compose.material.icons.filled.LibraryMusic
+import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Icon
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.NavigationBar
@@ -39,10 +40,11 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import androidx.compose.ui.unit.sp
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.media3.session.MediaController
 import androidx.media3.session.SessionToken
@@ -75,7 +77,7 @@ class MainActivity : ComponentActivity() {
         }
         setContent {
             AurralTheme {
-                CompositionLocalProvider(LocalPlayer provides controller.value) {
+                CompositionLocalProvider(LocalPlayer provides controller.value, LocalSyncState provides watchSyncState()) {
                     val account by AurralApp.instance.accounts.state.collectAsStateWithLifecycle()
                     if (account == null) SignInScreen(onDone = {}) else AppShell()
                 }
@@ -115,10 +117,12 @@ fun selectionChange(kind: String, id: String, name: String, selected: Boolean) {
 
 fun NavHostController.open(route: String, id: String) = navigate("$route/${Uri.encode(id)}")
 
+private data class Tab(val route: String, val label: String, val icon: ImageVector)
+
 private val tabs = listOf(
-    Triple("phone", "On this phone", Icons.Filled.PhoneAndroid),
-    Triple("server", "Aurral", Icons.Filled.Cloud),
-    Triple("sync", "Sync", Icons.Filled.Sync),
+    Tab("library", "Library", Icons.Filled.LibraryMusic),
+    Tab("favorites", "Favorites", Icons.Filled.Favorite),
+    Tab("settings", "Settings", Icons.Filled.Settings),
 )
 
 @Composable
@@ -126,39 +130,46 @@ private fun AppShell() {
     val nav = rememberNavController()
     val entry by nav.currentBackStackEntryAsState()
     val route = entry?.destination?.route
-    Column(Modifier.fillMaxSize().background(Glass.page)) {
+    Column(Modifier.fillMaxSize().background(Glass.Night)) {
         Box(Modifier.weight(1f)) {
-            NavHost(nav, startDestination = "phone") {
-                composable("phone") { PhoneHome(nav) }
-                composable("phone/artist/{id}") { PhoneArtist(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("phone/album/{id}") { PhoneAlbum(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("phone/playlist/{id}") { PhonePlaylist(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("server") { ServerHome(nav) }
-                composable("server/artist/{id}") { ServerArtist(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("server/album/{id}") { ServerAlbum(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("server/playlist/{id}") { ServerPlaylist(nav, it.arguments?.getString("id").orEmpty()) }
-                composable("server/favorites") { ServerFavorites(nav) }
-                composable("sync") { SyncScreen(nav) }
-                composable("settings") { SignInScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() }) }
+            NavHost(nav, startDestination = "library") {
+                composable("library") { LibraryHome(nav) }
+                composable("artist/{id}") { ArtistScreen(nav, it.arguments?.getString("id").orEmpty()) }
+                composable("album/{id}") { AlbumScreen(nav, it.arguments?.getString("id").orEmpty()) }
+                composable("playlist/{id}") { PlaylistScreen(nav, it.arguments?.getString("id").orEmpty()) }
+                composable("favorites") { FavoritesScreen(nav) }
+                composable("search") { SearchScreen(nav) }
+                composable("settings") { SettingsScreen(nav) }
+                composable("settings/account") {
+                    SignInScreen(onDone = { nav.popBackStack() }, onBack = { nav.popBackStack() })
+                }
                 composable("playing") { NowPlayingScreen(onBack = { nav.popBackStack() }) }
             }
         }
         if (route != "playing") {
             MiniPlayer(onOpen = { nav.navigate("playing") })
-            NavigationBar(containerColor = Glass.Deep) {
-                tabs.forEach { (tab, label, icon) ->
+            NavigationBar(containerColor = Glass.NavBar, tonalElevation = 0.dp) {
+                tabs.forEach { tab ->
+                    val selected = route?.substringBefore('/') == tab.route ||
+                        (tab.route == "library" && route?.substringBefore('/') in setOf("artist", "album", "playlist", "search"))
                     NavigationBarItem(
-                        selected = route?.substringBefore('/') == tab,
+                        selected = selected,
                         onClick = {
-                            nav.navigate(tab) {
+                            nav.navigate(tab.route) {
                                 popUpTo(nav.graph.startDestinationId) { saveState = true }
                                 launchSingleTop = true
                                 restoreState = true
                             }
                         },
-                        icon = { Icon(icon, null) },
-                        label = { Text(label) },
-                        colors = NavigationBarItemDefaults.colors(indicatorColor = Glass.Panel),
+                        icon = { Icon(tab.icon, null) },
+                        label = { Text(tab.label, fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Normal) },
+                        colors = NavigationBarItemDefaults.colors(
+                            selectedIconColor = Glass.Sky,
+                            selectedTextColor = Glass.Text,
+                            unselectedIconColor = Glass.Muted,
+                            unselectedTextColor = Glass.Muted,
+                            indicatorColor = Glass.Selected,
+                        ),
                     )
                 }
             }
@@ -166,27 +177,29 @@ private fun AppShell() {
     }
 }
 
-/** The glossy band across the top of each screen. */
+/** The light glass band across the top of a screen, with dark text like the web's title bar. */
 @Composable
 fun GlassTopBar(title: String, onBack: (() -> Unit)? = null, actions: @Composable RowScope.() -> Unit = {}) {
     Column(Modifier.fillMaxWidth().background(Glass.bar).statusBarsPadding()) {
-        Row(
-            Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            if (onBack != null) {
-                IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+        CompositionLocalProvider(LocalContentColor provides Glass.GlassText) {
+            Row(
+                Modifier.fillMaxWidth().height(56.dp).padding(horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                if (onBack != null) {
+                    IconButton(onClick = onBack) { Icon(Icons.AutoMirrored.Filled.ArrowBack, "Back") }
+                }
+                Text(
+                    title,
+                    Modifier.weight(1f).padding(horizontal = if (onBack == null) 16.dp else 4.dp),
+                    fontSize = 20.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                actions()
             }
-            Text(
-                title,
-                Modifier.weight(1f).padding(horizontal = if (onBack == null) 12.dp else 4.dp),
-                style = MaterialTheme.typography.titleMedium,
-                fontWeight = FontWeight.SemiBold,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-            )
-            actions()
         }
-        Box(Modifier.fillMaxWidth().height(1.dp).background(Color(0x5584C8FF)))
+        Box(Modifier.fillMaxWidth().height(1.dp).background(Glass.GlassEdge))
     }
 }

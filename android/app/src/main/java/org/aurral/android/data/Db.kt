@@ -9,6 +9,8 @@ import androidx.room.Query
 import androidx.room.RoomDatabase
 import androidx.room.Transaction
 import androidx.room.Upsert
+import androidx.room.migration.Migration
+import androidx.sqlite.db.SupportSQLiteDatabase
 import kotlinx.coroutines.flow.Flow
 
 /** A track whose file is on this phone. [uri] is its MediaStore content URI. */
@@ -28,9 +30,10 @@ data class TrackEntity(
     val uri: String,
     val size: Long,
     val syncedAt: Long,
+    val artistId: String? = null,
 )
 
-/** Something the user chose to keep on the phone. kind: favorites, playlist, album, artist, library. */
+/** Something the user chose to keep on the phone. kind: favorites, playlist, album, artist, song, library. */
 @Entity(tableName = "selections", primaryKeys = ["kind", "id"])
 data class SelectionEntity(val kind: String, val id: String, val name: String)
 
@@ -54,6 +57,9 @@ abstract class LibraryDao {
 
     @Query("SELECT * FROM tracks")
     abstract suspend fun allTracks(): List<TrackEntity>
+
+    @Query("SELECT * FROM tracks WHERE id = :id")
+    abstract suspend fun track(id: String): TrackEntity?
 
     @Upsert
     abstract suspend fun upsertTrack(track: TrackEntity)
@@ -81,6 +87,15 @@ abstract class LibraryDao {
             "WHERE p.playlistId = :id ORDER BY p.position",
     )
     abstract fun playlistTracks(id: String): Flow<List<TrackEntity>>
+
+    @Query("SELECT * FROM playlists ORDER BY name COLLATE NOCASE")
+    abstract suspend fun allPlaylists(): List<PlaylistEntity>
+
+    @Query(
+        "SELECT t.* FROM playlist_tracks p JOIN tracks t ON t.id = p.trackId " +
+            "WHERE p.playlistId = :id ORDER BY p.position",
+    )
+    abstract suspend fun playlistTrackList(id: String): List<TrackEntity>
 
     @Query("DELETE FROM playlists")
     abstract suspend fun clearPlaylists()
@@ -120,9 +135,17 @@ abstract class LibraryDao {
         PlaylistTrackEntity::class,
         ScrobbleEntity::class,
     ],
-    version = 1,
+    version = 2,
     exportSchema = false,
 )
 abstract class AurralDb : RoomDatabase() {
     abstract fun library(): LibraryDao
+
+    companion object {
+        val MIGRATION_1_2 = object : Migration(1, 2) {
+            override fun migrate(db: SupportSQLiteDatabase) {
+                db.execSQL("ALTER TABLE tracks ADD COLUMN artistId TEXT")
+            }
+        }
+    }
 }

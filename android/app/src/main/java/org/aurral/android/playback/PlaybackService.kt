@@ -33,8 +33,9 @@ class PlaybackService : MediaSessionService() {
 
     override fun onCreate() {
         super.onCreate()
-        // Streams and artwork go through the app's OkHttp client, which adds the app key.
-        val dataSources = DefaultDataSource.Factory(this, OkHttpDataSource.Factory(AurralApp.instance.http))
+        // Streams and artwork go through the app's OkHttp client, which adds the app key. Songs from Aurral
+        // pass through the audio cache, so a played song is saved from there instead of downloaded twice.
+        val dataSources = DefaultDataSource.Factory(this, PlayedSongs.cachedSource())
         val player = ExoPlayer.Builder(this)
             .setAudioAttributes(
                 AudioAttributes.Builder().setUsage(C.USAGE_MEDIA).setContentType(C.AUDIO_CONTENT_TYPE_MUSIC).build(),
@@ -45,6 +46,7 @@ class PlaybackService : MediaSessionService() {
             .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
             .build()
         player.addListener(ScrobbleListener(player))
+        player.addListener(PlayedSongs.Listener(player))
         val openApp = PendingIntent.getActivity(
             this,
             0,

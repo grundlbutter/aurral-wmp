@@ -2,13 +2,10 @@ package org.aurral.android.sync
 
 import android.app.NotificationChannel
 import android.app.NotificationManager
-import android.content.ContentValues
 import android.content.Context
 import android.content.pm.ServiceInfo
 import android.net.Uri
-import android.os.Environment
 import android.provider.MediaStore
-import android.webkit.MimeTypeMap
 import androidx.core.app.NotificationCompat
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
@@ -104,8 +101,15 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     }
 
     private suspend fun sync(api: SubsonicClient): String {
-        val plan = plan(api, dao.allSelections())
         val existing = dao.allTracks().associateBy { it.id }
+        val plan = plan(api, dao.allSelections(), existing)
+        // Tracks saved before the app stored artist ids get them now, so artist pages work offline.
+        plan.tracks.values.forEach { planned ->
+            val have = existing[planned.song.id]
+            if (have != null && have.artistId == null && planned.song.artistId != null) {
+                dao.upsertTrack(have.copy(artistId = planned.song.artistId))
+            }
+        }
         val missing = plan.tracks.values.filter { planned ->
             val have = existing[planned.song.id]
             have == null || !exists(Uri.parse(have.uri))
@@ -154,7 +158,11 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         }.joinToString(", ")
     }
 
-    internal suspend fun plan(api: SubsonicClient, selections: List<SelectionEntity>): Plan {
+    internal suspend fun plan(
+        api: SubsonicClient,
+        selections: List<SelectionEntity>,
+        existing: Map<String, TrackEntity> = emptyMap(),
+    ): Plan {
         val plan = Plan()
         suspend fun addAlbum(id: String) {
             val album = api.album(id)
@@ -188,6 +196,18 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 } catch (e: SubsonicException) {
                     if (e.code != 70) throw e
                 }
+                KIND_SONG -> {
+                    val have = existing[selection.id]
+                    if (have != null) {
+                        plan.add(have.toSong(), have.albumArtist)
+                    } else {
+                        try {
+                            plan.add(api.song(selection.id))
+                        } catch (e: SubsonicException) {
+                            if (e.code != 70) throw e
+                        }
+                    }
+                }
                 KIND_LIBRARY -> {
                     var offset = 0
                     while (true) {
@@ -202,44 +222,8 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         return plan
     }
 
-    internal suspend fun save(api: SubsonicClient, planned: Planned): TrackEntity {
-        val song = planned.song
-        val values = ContentValues().apply {
-            put(MediaStore.MediaColumns.DISPLAY_NAME, fileName(song))
-            put(MediaStore.MediaColumns.MIME_TYPE, mimeType(song.suffix))
-            put(
-                MediaStore.MediaColumns.RELATIVE_PATH,
-                "${Environment.DIRECTORY_MUSIC}/Aurral/${safe(planned.folderArtist)}/${safe(song.album)}/",
-            )
-            put(MediaStore.MediaColumns.IS_PENDING, 1)
-        }
-        val collection = MediaStore.Audio.Media.getContentUri(MediaStore.VOLUME_EXTERNAL_PRIMARY)
-        val uri = resolver.insert(collection, values) ?: throw IOException("Android refused to create the file")
-        try {
-            val out = resolver.openOutputStream(uri) ?: throw IOException("Couldn't open the file for writing")
-            out.use { api.download(song.id, it) }
-            resolver.update(uri, ContentValues().apply { put(MediaStore.MediaColumns.IS_PENDING, 0) }, null, null)
-        } catch (e: Exception) {
-            runCatching { resolver.delete(uri, null, null) }
-            throw e
-        }
-        return TrackEntity(
-            id = song.id,
-            title = song.name,
-            artist = song.artist,
-            albumArtist = planned.folderArtist,
-            album = song.album,
-            albumId = song.albumId,
-            track = song.track,
-            disc = song.discNumber,
-            duration = song.duration,
-            year = song.year,
-            coverArt = song.coverArt,
-            uri = uri.toString(),
-            size = song.size,
-            syncedAt = System.currentTimeMillis(),
-        )
-    }
+    internal suspend fun save(api: SubsonicClient, planned: Planned): TrackEntity =
+        MusicFiles.save(applicationContext, planned.song, planned.folderArtist) { out -> api.download(planned.song.id, out) }
 
     private fun exists(uri: Uri): Boolean = runCatching {
         resolver.query(uri, arrayOf(MediaStore.MediaColumns._ID), null, null, null)?.use { it.count > 0 } ?: false
@@ -266,32 +250,14 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val KIND_PLAYLIST = "playlist"
         const val KIND_ALBUM = "album"
         const val KIND_ARTIST = "artist"
+        const val KIND_SONG = "song"
         const val KIND_LIBRARY = "library"
         private const val NOTIFICATION_ID = 41
-        private val lock = Mutex()
+        /** Held while files are written or removed, by the sync and by saving played songs. */
+        val lock = Mutex()
     }
 }
 
 fun coverFile(context: Context, coverArt: String): File =
     File(context.filesDir, "covers").apply { mkdirs() }.resolve(md5(coverArt) + ".jpg")
 
-private fun safe(name: String) =
-    name.replace(Regex("[\\\\/:*?\"<>|\\p{Cntrl}]"), "_").trim().trim('.').take(100).ifBlank { "Unknown" }
-
-private fun fileName(song: Song): String {
-    val number = when {
-        song.track <= 0 -> ""
-        song.discNumber > 1 -> "%d-%02d - ".format(song.discNumber, song.track)
-        else -> "%02d - ".format(song.track)
-    }
-    return safe(number + song.name) + "." + song.suffix.lowercase()
-}
-
-private fun mimeType(suffix: String) =
-    MimeTypeMap.getSingleton().getMimeTypeFromExtension(suffix.lowercase())?.takeIf { it.startsWith("audio/") }
-        ?: when (suffix.lowercase()) {
-            "flac" -> "audio/flac"
-            "opus", "ogg" -> "audio/ogg"
-            "m4a", "aac", "alac" -> "audio/mp4"
-            else -> "audio/mpeg"
-        }
