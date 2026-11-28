@@ -6,6 +6,7 @@ import { getRequestListener } from "@hono/node-server";
 dns.setDefaultResultOrder("ipv4first");
 
 import { app } from "./app.ts";
+import { routeAppApi } from "./middleware/appApi.ts";
 import { getEnvApiKey, isProxyAuthEnabled } from "./services/auth.ts";
 import { isOidcEnabled } from "./services/oidcAuth.ts";
 import { logger, logUnhandledRejection } from "./services/logger.ts";
@@ -58,7 +59,11 @@ if (process.env.OIDC_ENABLED === "true" && !isOidcEnabled()) {
   );
 }
 
-const httpServer = createServer(getRequestListener(app.fetch, { overrideGlobalObjects: false }));
+const listener = getRequestListener(app.fetch, { overrideGlobalObjects: false });
+const httpServer = createServer((incoming, outgoing) => {
+  routeAppApi(incoming);
+  return listener(incoming, outgoing);
+});
 websocketService.initialize(httpServer);
 
 const stopPlaylistStatusBroadcasts = startPlaylistStatusBroadcasts();
