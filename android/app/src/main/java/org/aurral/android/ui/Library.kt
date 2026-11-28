@@ -1,6 +1,7 @@
 package org.aurral.android.ui
 
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import kotlinx.coroutines.CancellationException
@@ -65,19 +66,41 @@ object Library {
             unreachable = true
         }
         try {
-            call().also {
-                unreachable = false
-                promptDismissed = false
+            val result = try {
+                call()
+            } catch (e: IOException) {
+                // Right after the phone wakes, the first request often fails while the network comes back.
+                // One more try a moment later, before deciding Aurral can't be reached.
+                if (answered(e)) throw e
+                delay(RETRY_MS)
+                call()
             }
+            unreachable = false
+            promptDismissed = false
+            result
         } catch (e: IOException) {
-            // Any answer from Aurral, even an error, means it can be reached.
-            val answered = e is org.aurral.android.api.AppApiException ||
-                (e is org.aurral.android.api.SubsonicException && e.code != null)
-            unreachable = !answered
+            unreachable = !answered(e)
             throw e
         } finally {
             slow.cancel()
         }
+    }
+
+    /** Any answer from Aurral, even an error, means it can be reached. */
+    private fun answered(e: IOException) = e is org.aurral.android.api.AppApiException ||
+        (e is org.aurral.android.api.SubsonicException && e.code != null)
+
+    private const val RETRY_MS = 1_500L
+
+    /** Bumped when the phone gets a network back after Aurral couldn't be reached, so open pages reload. */
+    var networkEpoch by mutableIntStateOf(0)
+        private set
+
+    /** Called by Android's network callback whenever the phone has a working network again. */
+    fun networkBack() {
+        if (!unreachable) return
+        unreachable = false
+        networkEpoch++
     }
 
     private val app get() = AurralApp.instance

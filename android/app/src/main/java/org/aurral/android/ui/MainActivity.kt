@@ -87,7 +87,8 @@ class MainActivity : ComponentActivity() {
                         SignInScreen(onDone = {})
                     } else {
                         AppShell()
-                        ResumeCompressPrompt()
+                        // One prompt at a time: the background recommendation first, for new users.
+                        if (!BackgroundOnboarding()) ResumeCompressPrompt()
                     }
                 }
             }

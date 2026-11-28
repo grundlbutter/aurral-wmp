@@ -17,7 +17,9 @@ import com.google.common.util.concurrent.MoreExecutors
 import androidx.media3.datasource.DataSourceBitmapLoader
 import androidx.media3.datasource.DefaultDataSource
 import androidx.media3.datasource.okhttp.OkHttpDataSource
+import androidx.media3.exoplayer.DefaultLoadControl
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory
+import androidx.media3.exoplayer.upstream.DefaultLoadErrorHandlingPolicy
 import java.util.concurrent.Executors
 import kotlinx.coroutines.launch
 import org.aurral.android.AurralApp
@@ -43,7 +45,20 @@ class PlaybackService : MediaSessionService() {
             )
             .setHandleAudioBecomingNoisy(true)
             .setWakeMode(C.WAKE_MODE_NETWORK)
-            .setMediaSourceFactory(DefaultMediaSourceFactory(dataSources))
+            .setMediaSourceFactory(
+                // A dropped connection, say when the phone moves from Wi-Fi to mobile, is retried for about a
+                // minute instead of failing the song.
+                DefaultMediaSourceFactory(dataSources).setLoadErrorHandlingPolicy(DefaultLoadErrorHandlingPolicy(15)),
+            )
+            .setLoadControl(
+                // Loads up to ten minutes ahead, into the next song, in one go: the radio wakes once per song
+                // instead of every few seconds, and a network change mid-song doesn't interrupt it.
+                DefaultLoadControl.Builder()
+                    .setBufferDurationsMs(120_000, 600_000, 2_500, 5_000)
+                    .setTargetBufferBytes(64 * 1024 * 1024)
+                    .setPrioritizeTimeOverSizeThresholds(true)
+                    .build(),
+            )
             .build()
         player.addListener(ScrobbleListener(player))
         player.addListener(PlayedSongs.Listener(player))

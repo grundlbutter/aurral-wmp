@@ -66,6 +66,17 @@ class AurralApp : Application(), ImageLoaderFactory {
         scrobbles = Scrobbles(this)
         SyncScheduler.applySchedule(this)
         org.aurral.android.sync.PendingSync.resume(this)
+        watchNetwork()
+    }
+
+    /** When the phone has a working network again, pages that couldn't reach Aurral reload by themselves. */
+    private fun watchNetwork() {
+        val connectivity = getSystemService(android.net.ConnectivityManager::class.java) ?: return
+        connectivity.registerDefaultNetworkCallback(object : android.net.ConnectivityManager.NetworkCallback() {
+            override fun onAvailable(network: android.net.Network) {
+                android.os.Handler(android.os.Looper.getMainLooper()).post { org.aurral.android.ui.Library.networkBack() }
+            }
+        })
     }
 
     /** Songs streamed from Aurral, so a played song can be saved to the phone without downloading it again. */

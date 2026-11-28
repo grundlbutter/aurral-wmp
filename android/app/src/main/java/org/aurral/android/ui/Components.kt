@@ -454,7 +454,7 @@ sealed interface Load<out T> {
 fun <T> rememberLoad(vararg keys: Any?, load: suspend () -> T): Pair<Load<T>, () -> Unit> {
     var attempt by remember { mutableLongStateOf(0) }
     var state by remember(*keys) { mutableStateOf<Load<T>>(Load.Loading) }
-    LaunchedEffect(*keys, attempt) {
+    LaunchedEffect(*keys, attempt, Library.networkEpoch) {
         if (state !is Load.Done) state = Load.Loading
         state = try {
             Load.Done(load())

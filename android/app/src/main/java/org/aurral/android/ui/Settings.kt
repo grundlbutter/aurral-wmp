@@ -204,6 +204,8 @@ fun SettingsScreen(nav: NavHostController) {
             item { Heading("Options") }
             item {
                 Card {
+                    BackgroundSetting()
+                    Divider()
                     Toggle(
                         "Keep songs I play",
                         "Saves each song you stream, so it plays offline later without downloading it again",

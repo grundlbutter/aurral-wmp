@@ -7,6 +7,7 @@ import android.content.pm.ServiceInfo
 import android.net.Uri
 import android.provider.MediaStore
 import androidx.core.app.NotificationCompat
+import androidx.work.BackoffPolicy
 import androidx.work.Constraints
 import androidx.work.CoroutineWorker
 import androidx.work.ExistingPeriodicWorkPolicy
@@ -14,6 +15,7 @@ import androidx.work.ExistingWorkPolicy
 import androidx.work.ForegroundInfo
 import androidx.work.NetworkType
 import androidx.work.OneTimeWorkRequestBuilder
+import androidx.work.OutOfQuotaPolicy
 import androidx.work.PeriodicWorkRequestBuilder
 import androidx.work.WorkManager
 import androidx.work.WorkerParameters
@@ -50,23 +52,34 @@ object SyncScheduler {
         .setRequiresStorageNotLow(true)
         .build()
 
+    /**
+     * A sync asked for now. Expedited, so Android runs it promptly and lets it start while the app is in the
+     * background; when the expedited allowance is used up it runs as ordinary background work instead.
+     */
+    private fun now(context: Context) = OneTimeWorkRequestBuilder<SyncWorker>()
+        .setConstraints(constraints(context))
+        .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
+        .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 1, TimeUnit.MINUTES)
+        .addTag(TAG)
+        .addTag(NOW)
+        .build()
+
     fun syncNow(context: Context) {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints(context)).addTag(TAG).addTag(NOW).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.REPLACE, now(context))
     }
 
     /** Syncs once the sync running now, if any, is done, so new picks are included without cutting it short. */
     fun syncAfterCurrent(context: Context) {
-        val request = OneTimeWorkRequestBuilder<SyncWorker>().setConstraints(constraints(context)).addTag(TAG).addTag(NOW).build()
-        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, request)
+        WorkManager.getInstance(context).enqueueUniqueWork(NOW, ExistingWorkPolicy.APPEND_OR_REPLACE, now(context))
     }
 
     fun applySchedule(context: Context) {
         val app = context.applicationContext as AurralApp
         val work = WorkManager.getInstance(context)
         if (app.syncOptions.state.value.daily && app.accounts.state.value != null) {
+            // The daily sync can wait for a better moment, so it also waits until the battery isn't low.
             val request = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.DAYS)
-                .setConstraints(constraints(context))
+                .setConstraints(Constraints.Builder(constraints(context)).setRequiresBatteryNotLow(true).build())
                 .addTag(TAG)
                 .build()
             work.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.UPDATE, request)
@@ -92,6 +105,9 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
     private val dao = app.db.library()
     private val resolver = context.contentResolver
 
+    /** Needed for expedited work on Android 11 and older, which runs it as a foreground service. */
+    override suspend fun getForegroundInfo(): ForegroundInfo = foreground("Checking what to sync", 0, 0)
+
     override suspend fun doWork(): Result = lock.withLock {
         val api = app.api() ?: return Result.failure()
         runCatching { setForeground(foreground("Checking what to sync", 0, 0)) }
@@ -102,7 +118,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             Result.success()
         } catch (e: IOException) {
             app.syncOptions.update { it.copy(lastResult = "Sync stopped: ${e.message}") }
-            if (runAttemptCount < 2 && e !is SubsonicException) Result.retry() else Result.failure()
+            if (runAttemptCount < 5 && e !is SubsonicException) Result.retry() else Result.failure()
         }
     }
 
