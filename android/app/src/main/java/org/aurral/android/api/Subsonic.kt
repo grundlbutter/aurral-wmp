@@ -49,6 +49,7 @@ data class Album(
     val songCount: Int = 0,
     val year: Int? = null,
     val song: List<Song> = emptyList(),
+    val musicBrainzId: String? = null,
 )
 
 @Serializable
@@ -58,6 +59,7 @@ data class Artist(
     val coverArt: String? = null,
     val albumCount: Int = 0,
     val album: List<Album> = emptyList(),
+    val musicBrainzId: String? = null,
 )
 
 @Serializable

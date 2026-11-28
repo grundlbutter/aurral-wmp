@@ -1,5 +1,7 @@
 package org.aurral.android.ui
 
+import android.text.format.DateUtils
+
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -77,10 +79,14 @@ fun PhoneJobs() {
             JobCard(
                 Icons.Filled.Sync,
                 "Waiting to sync: $name",
-                if (wanted.selected) "Syncing what's downloaded so far; the rest follows" else "Syncs once Aurral has downloaded it",
+                listOfNotNull(
+                    wanted.status ?: "Syncs once Aurral has downloaded it",
+                    wanted.checkedAt.takeIf { it > 0 }?.let { "checked " + DateUtils.getRelativeTimeSpanString(it) },
+                ).joinToString(" · "),
                 null,
                 running = false,
             ) {
+                TextButton(onClick = { PendingSync.checkNow(app) }) { Text("Check now", color = Glass.Sky) }
                 TextButton(onClick = { PendingSync.forget(wanted) }) { Text("Don't sync", color = Glass.Muted) }
             }
         }
@@ -136,7 +142,7 @@ private fun JobCard(
             Column(Modifier.weight(1f).padding(end = 8.dp)) {
                 Text(title, color = Glass.Text, fontWeight = FontWeight.SemiBold, fontSize = 15.sp)
                 if (!detail.isNullOrBlank()) {
-                    Text(detail, color = Glass.Muted, fontSize = 13.sp, maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(detail, color = Glass.Muted, fontSize = 13.sp, maxLines = 2, overflow = TextOverflow.Ellipsis)
                 }
             }
         }

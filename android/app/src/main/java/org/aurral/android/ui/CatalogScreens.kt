@@ -192,7 +192,7 @@ fun CatalogArtistScreen(nav: NavHostController, mbid: String, name: String) {
                                     if (sync) {
                                         PendingSync.add(
                                             AurralApp.instance,
-                                            WantedSync(PendingSync.ARTIST, mbid, artistName, artistName, System.currentTimeMillis()),
+                                            WantedSync(PendingSync.ARTIST, mbid, artistName, artistName, System.currentTimeMillis(), artistMbid = mbid),
                                         )
                                     }
                                 }
@@ -324,7 +324,7 @@ fun CatalogAlbumScreen(nav: NavHostController, mbid: String, artistMbid: String,
                                     if (sync) {
                                         PendingSync.add(
                                             AurralApp.instance,
-                                            WantedSync(PendingSync.ALBUM, mbid, albumTitle, byName, System.currentTimeMillis()),
+                                            WantedSync(PendingSync.ALBUM, mbid, albumTitle, byName, System.currentTimeMillis(), artistMbid = byMbid),
                                         )
                                     }
                                 }
