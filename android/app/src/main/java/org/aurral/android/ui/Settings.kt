@@ -4,6 +4,7 @@ import android.text.format.DateUtils
 import android.text.format.Formatter
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.ColumnScope
 import androidx.compose.foundation.layout.Row
@@ -18,12 +19,15 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.filled.ArrowDropDown
 import androidx.compose.material.icons.filled.Close
 import androidx.compose.material.icons.filled.ExpandLess
 import androidx.compose.material.icons.filled.ExpandMore
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
@@ -55,6 +59,7 @@ import kotlinx.coroutines.launch
 import org.aurral.android.AurralApp
 import org.aurral.android.SyncOptions
 import org.aurral.android.data.SelectionEntity
+import org.aurral.android.sync.Compression
 import org.aurral.android.sync.SyncScheduler
 import org.aurral.android.sync.SyncWorker
 
@@ -192,6 +197,9 @@ fun SettingsScreen(nav: NavHostController) {
                     }
                 }
             }
+
+            item { Heading("Quality") }
+            item { Card { QualitySettings() } }
 
             item { Heading("Options") }
             item {
@@ -334,4 +342,178 @@ private fun Toggle(title: String, detail: String, checked: Boolean, onChange: (B
             colors = SwitchDefaults.colors(checkedTrackColor = Glass.Aqua, checkedThumbColor = androidx.compose.ui.graphics.Color.White),
         )
     }
+}
+
+private val qualities = listOf(0 to "Original quality", 320 to "320 kbps", 256 to "256 kbps", 160 to "160 kbps")
+
+private fun qualityName(kbps: Int) = qualities.firstOrNull { it.first == kbps }?.second ?: "$kbps kbps"
+
+/** The Quality dropdown, and compressing what's already on the phone to it. */
+@Composable
+private fun QualitySettings() {
+    val app = AurralApp.instance
+    val context = LocalContext.current
+    val options by app.syncOptions.state.collectAsStateWithLifecycle()
+    val compress by Compression.state.collectAsStateWithLifecycle()
+    val workFlow = remember { WorkManager.getInstance(context).getWorkInfosForUniqueWorkFlow(Compression.WORK) }
+    val work by workFlow.collectAsStateWithLifecycle(emptyList())
+    val running = work.firstOrNull { it.state == WorkInfo.State.RUNNING || it.state == WorkInfo.State.ENQUEUED }
+    var menu by remember { mutableStateOf(false) }
+    var pickFirst by remember { mutableStateOf(false) }
+    var confirm by remember { mutableStateOf(false) }
+
+    Box {
+        Row(
+            Modifier.fillMaxWidth().clickable { menu = true }.padding(vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f).padding(end = 12.dp)) {
+                Text("Quality", color = Glass.Text)
+                Text("For streaming, syncing and songs you keep. Lower uses less data and space.", fontSize = 13.sp, color = Glass.Muted)
+            }
+            Text(qualityName(options.maxBitRate), color = Glass.Sky)
+            Icon(Icons.Filled.ArrowDropDown, null, tint = Glass.Sky)
+        }
+        DropdownMenu(menu, { menu = false }, containerColor = Glass.Panel) {
+            qualities.forEach { (kbps, name) ->
+                DropdownMenuItem(
+                    text = { Text(name, color = if (kbps == options.maxBitRate) Glass.Sky else Glass.Text) },
+                    onClick = {
+                        menu = false
+                        app.syncOptions.update { it.copy(maxBitRate = kbps) }
+                    },
+                )
+            }
+        }
+    }
+    Divider()
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("Compress music on this phone", color = Glass.Text)
+        val progress = running?.progress
+        val done = progress?.getInt("done", compress.done) ?: compress.done
+        val total = progress?.getInt("total", compress.total) ?: compress.total
+        when {
+            running != null -> {
+                Text(
+                    if (total > 0) "Compressing $done of $total to ${qualityName(compress.bitrate)}" else "Finding songs to compress",
+                    fontSize = 13.sp,
+                    color = Glass.Muted,
+                )
+                Spacer(Modifier.height(8.dp))
+                if (total > 0) {
+                    LinearProgressIndicator({ done.toFloat() / total }, Modifier.fillMaxWidth(), color = Glass.Aqua)
+                } else {
+                    LinearProgressIndicator(Modifier.fillMaxWidth(), color = Glass.Aqua)
+                }
+                Row {
+                    TextButton(onClick = { Compression.pause(app) }) { Text("Pause", color = Glass.Sky) }
+                    TextButton(onClick = { Compression.stop(app) }) { Text("Stop", color = Glass.Muted) }
+                }
+            }
+            compress.pending -> {
+                Text(
+                    "${if (compress.paused) "Paused" else "Stopped"} at $done of $total, compressing to ${qualityName(compress.bitrate)}",
+                    fontSize = 13.sp,
+                    color = Glass.Muted,
+                )
+                Row {
+                    TextButton(onClick = { Compression.resume(app) }) { Text("Resume", color = Glass.Sky) }
+                    TextButton(onClick = { Compression.forget() }) { Text("Forget it", color = Glass.Muted) }
+                }
+            }
+            else -> {
+                Text("Shrinks songs already saved here to the chosen quality, as AAC.", fontSize = 13.sp, color = Glass.Muted)
+                if (compress.savedBytes > 0) {
+                    Text("Last time saved ${Formatter.formatShortFileSize(context, compress.savedBytes)}", fontSize = 13.sp, color = Glass.Muted)
+                }
+                TextButton(onClick = { if (options.maxBitRate == 0) pickFirst = true else confirm = true }) {
+                    Text("Compress", color = Glass.Sky)
+                }
+            }
+        }
+    }
+
+    if (pickFirst) {
+        AlertDialog(
+            onDismissRequest = { pickFirst = false },
+            containerColor = Glass.Panel,
+            titleContentColor = Glass.Text,
+            textContentColor = Glass.Muted,
+            title = { Text("Pick a quality first") },
+            text = {
+                Column {
+                    Text("Quality is set to Original. Which bitrate should music on this phone be compressed to?")
+                    Spacer(Modifier.height(8.dp))
+                    qualities.filter { it.first > 0 }.forEach { (kbps, name) ->
+                        TextButton(onClick = {
+                            app.syncOptions.update { it.copy(maxBitRate = kbps) }
+                            pickFirst = false
+                            confirm = true
+                        }) { Text(name, color = Glass.Sky) }
+                    }
+                }
+            },
+            confirmButton = {},
+            dismissButton = { TextButton(onClick = { pickFirst = false }) { Text("Cancel") } },
+        )
+    }
+    if (confirm) {
+        AlertDialog(
+            onDismissRequest = { confirm = false },
+            containerColor = Glass.Panel,
+            titleContentColor = Glass.Text,
+            textContentColor = Glass.Muted,
+            title = { Text("Compress to ${qualityName(options.maxBitRate)}?") },
+            text = {
+                Text(
+                    "This compresses all existing media, and it does so on this device. It may take a long time, " +
+                        "and it may degrade performance and drain battery.\n\n" +
+                        "It will run in the background and can be paused or stopped and resumed at any time.",
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    confirm = false
+                    Compression.start(app, options.maxBitRate)
+                }) { Text("Compress") }
+            },
+            dismissButton = { TextButton(onClick = { confirm = false }) { Text("Cancel") } },
+        )
+    }
+}
+
+/** Asks once when the app opens whether to carry on with an unfinished compression. */
+@Composable
+fun ResumeCompressPrompt() {
+    val app = AurralApp.instance
+    val compress by Compression.state.collectAsStateWithLifecycle()
+    val workFlow = remember { WorkManager.getInstance(app).getWorkInfosForUniqueWorkFlow(Compression.WORK) }
+    val work by workFlow.collectAsStateWithLifecycle(null)
+    var show by remember { mutableStateOf(false) }
+    val loaded = work
+    if (loaded != null && !Compression.askedThisRun) {
+        Compression.askedThisRun = true
+        show = compress.pending && loaded.all { it.state.isFinished }
+    }
+    if (!show) return
+    AlertDialog(
+        onDismissRequest = { show = false },
+        containerColor = Glass.Panel,
+        titleContentColor = Glass.Text,
+        textContentColor = Glass.Muted,
+        title = { Text("Resume compressing?") },
+        text = { Text("${compress.done} of ${compress.total} songs on this phone are done, compressing to ${qualityName(compress.bitrate)}.") },
+        confirmButton = {
+            TextButton(onClick = {
+                show = false
+                Compression.resume(app)
+            }) { Text("Resume") }
+        },
+        dismissButton = {
+            TextButton(onClick = {
+                show = false
+                Compression.forget()
+            }) { Text("No") }
+        },
+    )
 }

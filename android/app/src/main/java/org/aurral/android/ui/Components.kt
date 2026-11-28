@@ -120,8 +120,8 @@ fun Song.toUi(synced: Map<String, TrackEntity>, api: SubsonicClient?): TrackUi {
         durationSec = duration,
         artwork = localArtwork(coverArt) ?: coverArt?.let { api?.coverUrl(it, 600) },
         localUri = local?.uri,
-        // The original file, so the played copy can be kept on the phone without a second download.
-        streamUrl = api?.downloadUrl(id),
+        // The same file a sync would save, so the played copy can be kept without a second download.
+        streamUrl = api?.audioUrl(id),
     )
 }
 

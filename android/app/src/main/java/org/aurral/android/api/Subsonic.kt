@@ -110,7 +110,8 @@ val json = Json {
     explicitNulls = false
 }
 
-class SubsonicClient(private val account: Account, private val http: OkHttpClient) {
+/** [maxBitRate] caps songs at that many kbps through Aurral's stream; 0 means the original files. */
+class SubsonicClient(private val account: Account, private val http: OkHttpClient, private val maxBitRate: Int = 0) {
     private val base = account.serverUrl.trimEnd('/')
 
     fun url(method: String, vararg params: Pair<String, String>): HttpUrl =
@@ -210,13 +211,20 @@ class SubsonicClient(private val account: Account, private val http: OkHttpClien
 
     fun streamUrl(id: String) = url("stream", "id" to id).toString()
 
-    /** The original file. The player streams this, so what it caches can be saved as the synced copy. */
-    fun downloadUrl(id: String) = url("download", "id" to id).toString()
+    /**
+     * The song at the chosen quality: the original file, or Aurral's stream capped at [maxBitRate], which
+     * sends the original when it's already at or below that and MP3 otherwise. The player streams this,
+     * so what it caches can be saved as the synced copy.
+     */
+    fun audioUrl(id: String) = audio(id).toString()
+
+    private fun audio(id: String): HttpUrl =
+        if (maxBitRate > 0) url("stream", "id" to id, "maxBitRate" to maxBitRate.toString()) else url("download", "id" to id)
 
     fun coverUrl(id: String, size: Int = 300) = url("getCoverArt", "id" to id, "size" to size.toString()).toString()
 
-    /** Writes the original file for [id] to [out]. */
-    suspend fun download(id: String, out: OutputStream) = fetch(url("download", "id" to id), out)
+    /** Writes the song [id] at the chosen quality to [out]. */
+    suspend fun download(id: String, out: OutputStream) = fetch(audio(id), out)
 
     suspend fun downloadCover(id: String, target: File) {
         val partial = File(target.path + ".part")

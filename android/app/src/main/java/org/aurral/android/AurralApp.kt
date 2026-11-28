@@ -77,7 +77,7 @@ class AurralApp : Application(), ImageLoaderFactory {
 
     override fun newImageLoader() = ImageLoader.Builder(this).okHttpClient(http).build()
 
-    fun api(): SubsonicClient? = accounts.state.value?.let { SubsonicClient(it, http) }
+    fun api(): SubsonicClient? = accounts.state.value?.let { SubsonicClient(it, http, syncOptions.state.value.maxBitRate) }
 
     fun appApi(): org.aurral.android.api.AppApi? = accounts.state.value?.let { org.aurral.android.api.AppApi(it, http) }
 
@@ -138,6 +138,8 @@ data class SyncOptions(
     val keepPlayed: Boolean = true,
     val lastSyncAt: Long = 0,
     val lastResult: String? = null,
+    /** Highest bitrate in kbps for streaming, syncing and kept songs; 0 for the original files. */
+    val maxBitRate: Int = 0,
 )
 
 class SyncOptionsStore(context: Context) {
@@ -152,6 +154,7 @@ class SyncOptionsStore(context: Context) {
         keepPlayed = prefs.getBoolean("keepPlayed", true),
         lastSyncAt = prefs.getLong("lastSyncAt", 0),
         lastResult = prefs.getString("lastResult", null),
+        maxBitRate = prefs.getInt("maxBitRate", 0),
     )
 
     fun update(change: (SyncOptions) -> SyncOptions) {
@@ -163,6 +166,7 @@ class SyncOptionsStore(context: Context) {
             .putBoolean("keepPlayed", next.keepPlayed)
             .putLong("lastSyncAt", next.lastSyncAt)
             .putString("lastResult", next.lastResult)
+            .putInt("maxBitRate", next.maxBitRate)
             .apply()
         _state.value = next
     }

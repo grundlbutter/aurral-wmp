@@ -83,7 +83,12 @@ class MainActivity : ComponentActivity() {
             AurralTheme {
                 CompositionLocalProvider(LocalPlayer provides controller.value, LocalSyncState provides watchSyncState()) {
                     val account by AurralApp.instance.accounts.state.collectAsStateWithLifecycle()
-                    if (account == null) SignInScreen(onDone = {}) else AppShell()
+                    if (account == null) {
+                        SignInScreen(onDone = {})
+                    } else {
+                        AppShell()
+                        ResumeCompressPrompt()
+                    }
                 }
             }
         }

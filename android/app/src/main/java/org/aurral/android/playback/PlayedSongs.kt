@@ -8,6 +8,7 @@ import androidx.media3.common.util.UnstableApi
 import androidx.media3.datasource.DataSpec
 import androidx.media3.datasource.cache.CacheDataSource
 import androidx.media3.datasource.cache.CacheKeyFactory
+import androidx.media3.datasource.cache.ContentMetadata
 import androidx.media3.datasource.okhttp.OkHttpDataSource
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.launch
@@ -28,14 +29,18 @@ object PlayedSongs {
     private val app get() = AurralApp.instance
     private val saving = mutableSetOf<String>()
 
-    private val keys = CacheKeyFactory { spec -> songId(spec.uri)?.let { "song:$it" } ?: spec.uri.toString() }
+    private val keys = CacheKeyFactory { spec -> cacheKey(spec.uri) ?: spec.uri.toString() }
 
-    private fun songId(uri: Uri): String? =
-        if (uri.scheme?.startsWith("http") == true && uri.path?.endsWith("/rest/download") == true) {
-            uri.getQueryParameter("id")
-        } else {
-            null
-        }
+    private fun songId(uri: Uri): String? {
+        val path = uri.path.orEmpty()
+        val song = uri.scheme?.startsWith("http") == true && (path.endsWith("/rest/download") || path.endsWith("/rest/stream"))
+        return if (song) uri.getQueryParameter("id") else null
+    }
+
+    /** Capped streams are kept apart from originals, so changing Quality never mixes the two. */
+    private fun cacheKey(uri: Uri): String? = songId(uri)?.let { id ->
+        uri.getQueryParameter("maxBitRate")?.let { "song:$id@$it" } ?: "song:$id"
+    }
 
     fun cachedSource(): CacheDataSource.Factory = CacheDataSource.Factory()
         .setCache(app.audioCache)
@@ -59,7 +64,7 @@ object PlayedSongs {
 
     private suspend fun saveLocked(id: String, uri: Uri) {
         val dao = app.db.library()
-        val key = "song:$id"
+        val key = cacheKey(uri) ?: return
         if (dao.track(id) != null) {
             app.audioCache.removeResource(key)
             return
@@ -67,6 +72,11 @@ object PlayedSongs {
         val api = app.api() ?: return
         runCatching {
             val song = api.song(id)
+            // A capped stream is made on the fly: it can't resume part way, and a second run may not match the
+            // first byte for byte, so a partly cached one is fetched whole instead of patched.
+            val length = ContentMetadata.getContentLength(app.audioCache.getContentMetadata(key))
+            val whole = length > 0 && app.audioCache.isCached(key, 0, length)
+            if (uri.getQueryParameter("maxBitRate") != null && !whole) app.audioCache.removeResource(key)
             val track = MusicFiles.save(app, song, song.artist) { out ->
                 val source = cachedSource().createDataSource()
                 source.open(DataSpec.Builder().setUri(uri).setKey(key).build())
