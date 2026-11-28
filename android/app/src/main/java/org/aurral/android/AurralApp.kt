@@ -37,10 +37,12 @@ class AurralApp : Application(), ImageLoaderFactory {
 
     val http: OkHttpClient by lazy {
         OkHttpClient.Builder()
-            // Covers, streams and downloads all carry the app key, but only to the signed-in server.
-            .addInterceptor { chain ->
+            // Covers, streams and downloads all carry the app key, but only to the signed-in server. As a network
+            // interceptor it sees each redirect hop, so the key never follows a redirect to another site.
+            .addNetworkInterceptor { chain ->
                 val request = chain.request()
-                val account = accounts.state.value
+                // A sign-in check names its account on the request; everything else uses the signed-in one.
+                val account = request.tag(Account::class.java) ?: accounts.state.value
                 val server = account?.serverUrl?.toHttpUrlOrNull()
                 if (account == null || account.apiKey.isBlank() || server == null ||
                     server.host != request.url.host || server.port != request.url.port

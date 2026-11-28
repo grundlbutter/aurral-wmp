@@ -73,10 +73,10 @@ import org.aurral.android.api.RecentRelease
 import org.aurral.android.api.TopPlays
 import org.aurral.android.api.Trending
 
-private fun toast(text: String) = Toast.makeText(AurralApp.instance, text, Toast.LENGTH_LONG).show()
+fun toast(text: String) = Toast.makeText(AurralApp.instance, text, Toast.LENGTH_LONG).show()
 
 /** Runs [action] against Aurral and says how it went. */
-private suspend fun attempt(done: String, action: suspend () -> Unit) {
+suspend fun attempt(done: String, action: suspend () -> Unit) {
     try {
         action()
         toast(done)
@@ -87,7 +87,7 @@ private suspend fun attempt(done: String, action: suspend () -> Unit) {
     }
 }
 
-private suspend fun <T> optional(load: suspend () -> T): T? = try {
+suspend fun <T> optional(load: suspend () -> T): T? = try {
     load()
 } catch (e: CancellationException) {
     throw e
@@ -99,7 +99,7 @@ fun NavHostController.searchFor(query: String) = navigate("search?q=${Uri.encode
 
 /** Shown instead of a page that needs Aurral while On phone is on. */
 @Composable
-private fun NeedsAurral(what: String) {
+fun NeedsAurral(what: String) {
     Message("$what needs Aurral. You're using music on this phone.", "Turn off On phone") { Library.phoneOnly = false }
 }
 
@@ -131,7 +131,7 @@ private fun LoadFailed(nav: NavHostController, message: String, retry: () -> Uni
 }
 
 @Composable
-private fun <T> OnlineLoaded(nav: NavHostController, load: Load<T>, retry: () -> Unit, content: @Composable (T) -> Unit) {
+fun <T> OnlineLoaded(nav: NavHostController, load: Load<T>, retry: () -> Unit, content: @Composable (T) -> Unit) {
     when (load) {
         Load.Loading -> Spinner()
         is Load.Failed -> LoadFailed(nav, load.message, retry)
@@ -140,7 +140,7 @@ private fun <T> OnlineLoaded(nav: NavHostController, load: Load<T>, retry: () ->
 }
 
 @Composable
-private fun Spinner() {
+fun Spinner() {
     Box(Modifier.fillMaxWidth().padding(48.dp), contentAlignment = Alignment.Center) { CircularProgressIndicator(color = Glass.Aqua) }
 }
 
@@ -161,7 +161,7 @@ private fun PageTitle(text: String) {
 }
 
 @Composable
-private fun Tile(title: String, subtitle: String?, image: Any?, size: Dp, round: Boolean, onClick: () -> Unit) {
+fun Tile(title: String, subtitle: String?, image: Any?, size: Dp, round: Boolean, onClick: () -> Unit) {
     Column(Modifier.width(size).clickable(onClick = onClick)) {
         Cover(image, size, shape = if (round) CircleShape else RoundedCornerShape(6.dp))
         Spacer(Modifier.height(6.dp))
@@ -190,7 +190,7 @@ private fun Tile(title: String, subtitle: String?, image: Any?, size: Dp, round:
 }
 
 @Composable
-private fun <T> Rail(title: String, items: List<T>, tile: @Composable (T) -> Unit) {
+fun <T> Rail(title: String, items: List<T>, tile: @Composable (T) -> Unit) {
     if (items.isEmpty()) return
     RailHeading(title)
     LazyRow(contentPadding = PaddingValues(horizontal = 16.dp), horizontalArrangement = Arrangement.spacedBy(14.dp)) {
@@ -198,82 +198,19 @@ private fun <T> Rail(title: String, items: List<T>, tile: @Composable (T) -> Uni
     }
 }
 
-/** An artist or album picked from Discover or search, offered for the Library. */
-data class ArtistPick(val name: String, val mbid: String?, val image: String?, val detail: String?)
+/** An artist's page in the catalogue, or a search when Aurral has no MusicBrainz ID for them. */
+fun NavHostController.openArtist(mbid: String?, name: String) =
+    if (mbid.isNullOrBlank()) searchFor(name) else navigate("catalog-artist/${Uri.encode(mbid)}?name=${Uri.encode(name)}")
 
-data class AlbumPick(val title: String, val artist: String, val albumMbid: String?, val artistMbid: String?, val cover: String?, val detail: String?)
-
-class Picks {
-    var artist by mutableStateOf<ArtistPick?>(null)
-    var album by mutableStateOf<AlbumPick?>(null)
-}
-
-@Composable
-fun PickDialogs(picks: Picks, nav: NavHostController) {
-    val scope = rememberCoroutineScope()
-    picks.artist?.let { artist ->
-        AlertDialog(
-            onDismissRequest = { picks.artist = null },
-            containerColor = Glass.Panel,
-            icon = { Cover(artist.image, 96.dp, shape = CircleShape) },
-            title = { Text(artist.name, color = Glass.Text, textAlign = TextAlign.Center) },
-            text = { if (!artist.detail.isNullOrBlank()) Text(artist.detail, color = Glass.Muted) },
-            confirmButton = {
-                if (artist.mbid != null) {
-                    TextButton(onClick = {
-                        picks.artist = null
-                        scope.launch {
-                            attempt("Added ${artist.name}. Follow the downloads in Activity.") { Online.addArtist(artist.mbid, artist.name) }
-                        }
-                    }) { Text("Add to Library", color = Glass.Sky) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    picks.artist = null
-                    nav.searchFor(artist.name)
-                }) { Text("Search", color = Glass.Muted) }
-            },
+/** An album's page in the catalogue, or a search when Aurral has no MusicBrainz ID for it. */
+fun NavHostController.openAlbum(mbid: String?, title: String, artistMbid: String?, artistName: String) =
+    if (mbid.isNullOrBlank()) {
+        searchFor(title)
+    } else {
+        navigate(
+            "catalog-album/${Uri.encode(mbid)}?artist=${Uri.encode(artistMbid.orEmpty())}&artistName=${Uri.encode(artistName)}",
         )
     }
-    picks.album?.let { album ->
-        AlertDialog(
-            onDismissRequest = { picks.album = null },
-            containerColor = Glass.Panel,
-            icon = { Cover(album.cover, 120.dp) },
-            title = { Text(album.title, color = Glass.Text, textAlign = TextAlign.Center) },
-            text = { Text(listOfNotNull(album.artist, album.detail).joinToString(" · "), color = Glass.Muted) },
-            confirmButton = {
-                if (album.albumMbid != null && album.artistMbid != null) {
-                    TextButton(onClick = {
-                        picks.album = null
-                        scope.launch {
-                            attempt("Requested ${album.title}. Follow it in Activity.") {
-                                Online.requestAlbum(album.albumMbid, album.title, album.artistMbid, album.artist)
-                            }
-                        }
-                    }) { Text("Request album", color = Glass.Sky) }
-                }
-            },
-            dismissButton = {
-                TextButton(onClick = {
-                    picks.album = null
-                    nav.searchFor(album.title)
-                }) { Text("Search", color = Glass.Muted) }
-            },
-        )
-    }
-}
-
-private fun DiscoveryArtist.pick() = ArtistPick(
-    name,
-    id,
-    Online.link(image),
-    listOfNotNull(sourceArtist?.let { "Because you listen to $it" }, tags.take(4).joinToString(", ").ifBlank { null })
-        .joinToString("\n"),
-)
-
-private fun RecentRelease.pick() = AlbumPick(name, artistName, mbid, artistMbid, Online.link(coverUrl), releaseDate)
 
 private data class DiscoverData(
     val feed: DiscoverFeed,
@@ -284,7 +221,6 @@ private data class DiscoverData(
 
 @Composable
 fun DiscoverScreen(nav: NavHostController) {
-    val picks = remember { Picks() }
     Column(Modifier.fillMaxSize()) {
         TopBand(nav)
         if (Library.phoneOnly) {
@@ -315,7 +251,7 @@ fun DiscoverScreen(nav: NavHostController) {
                 }
                 item {
                     Rail("Recommended for you", first) { artist ->
-                        Tile(artist.name, artist.tags.firstOrNull(), Online.link(artist.image), 120.dp, round = true) { picks.artist = artist.pick() }
+                        Tile(artist.name, artist.tags.firstOrNull(), Online.link(artist.image), 120.dp, round = true) { nav.openArtist(artist.id, artist.name) }
                     }
                 }
                 item {
@@ -325,20 +261,20 @@ fun DiscoverScreen(nav: NavHostController) {
                 }
                 item {
                     Rail("New releases", data.releases) { release ->
-                        Tile(release.name, release.artistName, Online.link(release.coverUrl), 140.dp, round = false) { picks.album = release.pick() }
+                        Tile(release.name, release.artistName, Online.link(release.coverUrl), 140.dp, round = false) { nav.openAlbum(release.mbid, release.name, release.artistMbid, release.artistName) }
                     }
                 }
                 item {
                     Rail("Trending artists", data.trending?.artists.orEmpty()) { artist ->
                         Tile(artist.name, null, Online.link(artist.imageUrl), 120.dp, round = true) {
-                            picks.artist = ArtistPick(artist.name, artist.mbid, Online.link(artist.imageUrl), null)
+                            nav.openArtist(artist.mbid, artist.name)
                         }
                     }
                 }
                 genres.forEach { (genre, artists) ->
                     item {
                         Rail("Because you like $genre", artists) { artist ->
-                            Tile(artist.name, null, Online.link(artist.image), 120.dp, round = true) { picks.artist = artist.pick() }
+                            Tile(artist.name, null, Online.link(artist.image), 120.dp, round = true) { nav.openArtist(artist.id, artist.name) }
                         }
                     }
                 }
@@ -348,11 +284,10 @@ fun DiscoverScreen(nav: NavHostController) {
             }
         }
     }
-    PickDialogs(picks, nav)
 }
 
 /** Catalogue results under the Library's in search: artists, albums and songs Aurral can get. */
-fun LazyListScope.catalogResults(load: Load<CatalogSearch>, picks: Picks, onDownload: (CatalogItem) -> Unit) {
+fun LazyListScope.catalogResults(load: Load<CatalogSearch>, nav: NavHostController, onDownload: (CatalogItem) -> Unit) {
     when (load) {
         Load.Loading -> item { Spinner() }
         is Load.Failed -> item { Message(load.message) }
@@ -369,13 +304,13 @@ fun LazyListScope.catalogResults(load: Load<CatalogSearch>, picks: Picks, onDown
             item { RailHeading("Get more music") }
             items(artists) { artist ->
                 ListRow(artist.label, artist.disambiguation ?: "Artist", Online.link(artist.image), onClick = {
-                    picks.artist = ArtistPick(artist.label, artist.id, Online.link(artist.image), artist.disambiguation)
+                    nav.openArtist(artist.id, artist.label)
                 })
             }
             items(albums) { album ->
                 val detail = listOfNotNull(album.primaryType, album.releaseDate?.take(4)).joinToString(" · ")
                 ListRow(album.label, listOfNotNull(album.artistName, detail.ifBlank { null }).joinToString(" · "), Online.link(album.coverUrl), onClick = {
-                    picks.album = AlbumPick(album.label, album.artistName.orEmpty(), album.id, album.artistMbid, Online.link(album.coverUrl), detail.ifBlank { null })
+                    nav.openAlbum(album.id, album.label, album.artistMbid, album.artistName.orEmpty())
                 })
             }
             items(tracks) { track ->
@@ -632,12 +567,12 @@ private fun TopPlaysList(nav: NavHostController, now: Played?, plays: TopPlays) 
         }
         item {
             Rail("Top artists", plays.artists) { artist ->
-                Tile(artist.name, "${artist.plays} plays", Online.link(artist.artworkUrl), 110.dp, round = true) { nav.searchFor(artist.name) }
+                Tile(artist.name, "${artist.plays} plays", Online.link(artist.artworkUrl), 110.dp, round = true) { nav.openArtist(artist.mbid, artist.name) }
             }
         }
         item {
             Rail("Top albums", plays.albums) { album ->
-                Tile(album.title, album.artist, Online.link(album.artworkUrl), 130.dp, round = false) { nav.searchFor(album.title) }
+                Tile(album.title, album.artist, Online.link(album.artworkUrl), 130.dp, round = false) { nav.openAlbum(album.mbid, album.title, null, album.artist) }
             }
         }
         if (plays.tracks.isNotEmpty()) item { RailHeading("Top songs") }

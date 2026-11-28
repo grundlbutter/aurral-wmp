@@ -534,7 +534,6 @@ private fun DetailHeader(title: String, subtitle: String?, artwork: Any?, tracks
 @Composable
 fun SearchScreen(nav: NavHostController, initial: String = "") {
     var query by rememberSaveable { mutableStateOf(initial) }
-    val picks = remember { Picks() }
     val scope = rememberCoroutineScope()
     var debounced by remember { mutableStateOf(query.trim()) }
     val focus = remember { FocusRequester() }
@@ -609,8 +608,7 @@ fun SearchScreen(nav: NavHostController, initial: String = "") {
             itemsIndexed(tracks, key = { _, track -> "song:" + track.id }) { index, track ->
                 TrackRow(track, showArtwork = true, showArtist = true) { player?.playTracks(tracks, index) }
             }
-            if (online) catalogResults(catalog, picks) { scope.launch { downloadFromCatalog(it) } }
+            if (online) catalogResults(catalog, nav) { scope.launch { downloadFromCatalog(it) } }
         }
     }
-    PickDialogs(picks, nav)
 }

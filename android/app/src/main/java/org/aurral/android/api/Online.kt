@@ -1,7 +1,9 @@
 package org.aurral.android.api
 
 import android.net.Uri
+import kotlinx.serialization.SerialName
 import kotlinx.serialization.Serializable
+import kotlinx.serialization.json.JsonElement
 import kotlinx.serialization.json.JsonObject
 import kotlinx.serialization.json.JsonPrimitive
 import kotlinx.serialization.json.buildJsonObject
@@ -128,10 +130,10 @@ data class Played(
 )
 
 @Serializable
-data class TopArtist(val name: String = "", val plays: Int = 0, val artworkUrl: String? = null)
+data class TopArtist(val name: String = "", val plays: Int = 0, val mbid: String? = null, val artworkUrl: String? = null)
 
 @Serializable
-data class TopAlbum(val title: String = "", val artist: String = "", val plays: Int = 0, val artworkUrl: String? = null)
+data class TopAlbum(val title: String = "", val artist: String = "", val plays: Int = 0, val mbid: String? = null, val artworkUrl: String? = null)
 
 @Serializable
 data class TopTrack(val title: String = "", val artist: String = "", val plays: Int = 0)
@@ -175,6 +177,82 @@ data class HubFriends(
 @Serializable
 data class PersonDetail(val username: String = "", val topPlays: TopPlays? = null)
 
+/** A song Aurral can preview: a short clip, for songs not in the Library. */
+@Serializable
+data class PreviewTrack(
+    val id: String = "",
+    val title: String = "",
+    @SerialName("duration_ms") val durationMs: Long? = null,
+    val album: String? = null,
+    val albumMbid: String? = null,
+    val trackMbid: String? = null,
+    val artworkUrl: String? = null,
+    @SerialName("preview_url") val previewUrl: String? = null,
+)
+
+@Serializable
+data class ReleaseGroup(
+    val id: String = "",
+    val title: String = "",
+    @SerialName("primary-type") val primaryType: String? = null,
+    @SerialName("secondary-types") val secondaryTypes: List<String> = emptyList(),
+    @SerialName("first-release-date") val releaseDate: String? = null,
+    val coverUrl: String? = null,
+) {
+    val cover get() = coverUrl ?: "/api/artists/release-group/$id/cover/image"
+    val year get() = releaseDate?.take(4)?.takeIf { it.isNotBlank() }
+}
+
+@Serializable
+data class SimilarArtist(val id: String? = null, val name: String = "", val image: String? = null)
+
+@Serializable
+data class ArtistDetails(
+    val id: String = "",
+    val name: String = "",
+    val tags: List<JsonElement> = emptyList(),
+    val genres: List<JsonElement> = emptyList(),
+    val topTracks: List<PreviewTrack> = emptyList(),
+    val similar: List<SimilarArtist> = emptyList(),
+    @SerialName("release-groups") val releaseGroups: List<ReleaseGroup> = emptyList(),
+) {
+    /** Tags and genres come as names or as objects with a name. */
+    val labels: List<String>
+        get() = (genres + tags).mapNotNull { element ->
+            ((element as? JsonPrimitive) ?: ((element as? JsonObject)?.get("name") as? JsonPrimitive))?.content
+        }.distinct()
+}
+
+@Serializable
+private data class PreviewList(val tracks: List<PreviewTrack> = emptyList())
+
+@Serializable
+data class CreditArtist(val id: String? = null, val name: String? = null)
+
+@Serializable
+data class Credit(val name: String? = null, val artist: CreditArtist? = null)
+
+@Serializable
+data class ReleaseGroupDetails(
+    val id: String = "",
+    val title: String = "",
+    @SerialName("primary-type") val primaryType: String? = null,
+    @SerialName("first-release-date") val releaseDate: String? = null,
+    @SerialName("artist-credit") val credits: List<Credit> = emptyList(),
+    val coverUrl: String? = null,
+)
+
+@Serializable
+data class AlbumTrack(
+    val id: String = "",
+    val mbid: String? = null,
+    val title: String = "",
+    val trackNumber: Int = 0,
+    val discNumber: Int = 1,
+    val length: Long? = null,
+    @SerialName("preview_url") val previewUrl: String? = null,
+)
+
 /** Discover, catalogue search, Activity and Friends: what the web app shows, through /app-api. */
 object Online {
     private fun api() = AurralApp.instance.appApi() ?: throw AppApiException("Sign in to Aurral first.", 401)
@@ -212,6 +290,28 @@ object Online {
     suspend fun hubFriends(): HubFriends = load("hub-link/friends")
 
     suspend fun person(username: String): PersonDetail = load("people/${Uri.encode(username)}")
+
+    private val releaseTypes = listOf("Album", "EP", "Single", "Live", "Remix", "Compilation", "Demo", "Broadcast", "Soundtrack", "Spokenword", "Other")
+
+    /** An artist page, with top songs from Aurral's preview list when the details have none. */
+    suspend fun artist(mbid: String, name: String?): ArtistDetails {
+        val details = load<ArtistDetails>(
+            "artists/${Uri.encode(mbid)}",
+            "artistName" to name?.ifBlank { null },
+            "releaseTypes" to releaseTypes.joinToString(","),
+        )
+        if (details.topTracks.isNotEmpty()) return details
+        val previews = runCatching {
+            load<PreviewList>("artists/${Uri.encode(mbid)}/preview", "artistName" to (name ?: details.name))
+        }.getOrNull()?.tracks.orEmpty()
+        return details.copy(topTracks = previews)
+    }
+
+    fun artistImage(mbid: String) = link("/api/artists/${Uri.encode(mbid)}/image?w=600")
+
+    suspend fun releaseGroup(mbid: String): ReleaseGroupDetails = load("artists/release-group/${Uri.encode(mbid)}")
+
+    suspend fun releaseGroupTracks(mbid: String): List<AlbumTrack> = load("artists/release-group/${Uri.encode(mbid)}/tracks")
 
     suspend fun requestAlbum(albumMbid: String, albumName: String, artistMbid: String, artistName: String) {
         api().post(

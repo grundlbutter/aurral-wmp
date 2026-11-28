@@ -109,7 +109,8 @@ private class ScrobbleListener(private val player: Player) : Player.Listener {
     }
 
     private fun consider(item: MediaItem?, positionMs: Long) {
-        val id = item?.mediaId?.takeIf { it.isNotEmpty() } ?: return
+        // Previews of songs not in the Library are not scrobbled.
+        val id = item?.mediaId?.takeIf { it.isNotEmpty() && !it.startsWith("preview:") } ?: return
         val duration = item.mediaMetadata.durationMs ?: return
         if (duration <= 0 || positionMs >= minOf(duration / 2, 240_000)) AurralApp.instance.scrobbles.record(id)
     }

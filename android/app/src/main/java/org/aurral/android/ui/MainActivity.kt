@@ -143,6 +143,8 @@ private val tabOf = mapOf(
     "playlist" to "library",
     "search" to "library",
     "favorites" to "library",
+    "catalog-artist" to "discover",
+    "catalog-album" to "discover",
     "person" to "friends",
     "friend" to "friends",
 )
@@ -165,6 +167,24 @@ private fun AppShell() {
                     arguments = listOf(navArgument("q") { type = NavType.StringType; defaultValue = "" }),
                 ) { SearchScreen(nav, it.arguments?.getString("q").orEmpty()) }
                 composable("discover") { DiscoverScreen(nav) }
+                composable(
+                    "catalog-artist/{mbid}?name={name}",
+                    arguments = listOf(navArgument("name") { type = NavType.StringType; defaultValue = "" }),
+                ) { CatalogArtistScreen(nav, it.arguments?.getString("mbid").orEmpty(), it.arguments?.getString("name").orEmpty()) }
+                composable(
+                    "catalog-album/{mbid}?artist={artist}&artistName={artistName}",
+                    arguments = listOf(
+                        navArgument("artist") { type = NavType.StringType; defaultValue = "" },
+                        navArgument("artistName") { type = NavType.StringType; defaultValue = "" },
+                    ),
+                ) {
+                    CatalogAlbumScreen(
+                        nav,
+                        it.arguments?.getString("mbid").orEmpty(),
+                        it.arguments?.getString("artist").orEmpty(),
+                        it.arguments?.getString("artistName").orEmpty(),
+                    )
+                }
                 composable("activity") { ActivityScreen(nav) }
                 composable("friends") { FriendsScreen(nav) }
                 composable("person/{name}") { PersonScreen(nav, it.arguments?.getString("name").orEmpty()) }

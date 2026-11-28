@@ -243,9 +243,8 @@ class SubsonicClient(private val account: Account, private val http: OkHttpClien
         }
     }
 
-    private fun request(url: HttpUrl) = Request.Builder().url(url).apply {
-        if (account.apiKey.isNotBlank()) header("X-Api-Key", account.apiKey)
-    }.build()
+    // The app's client adds this account's key, on each hop to its server only.
+    private fun request(url: HttpUrl) = Request.Builder().url(url).tag(Account::class.java, account).build()
 
     private fun notFound() = SubsonicException("Not found on Aurral", 70)
 }
