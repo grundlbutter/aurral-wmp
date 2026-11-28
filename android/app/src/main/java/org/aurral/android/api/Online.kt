@@ -325,11 +325,12 @@ object Online {
         )
     }
 
+    /** Adds an artist and monitors them, as the web's artist page does, so Aurral gets their music. */
     suspend fun addArtist(mbid: String, name: String) {
-        api().post(
-            "library/artists",
+        api().put(
+            "library/artists/${Uri.encode(mbid)}",
             buildJsonObject {
-                put("foreignArtistId", mbid)
+                put("monitoring", buildJsonObject { put("monitored", true) })
                 put("artistName", name)
             },
         )

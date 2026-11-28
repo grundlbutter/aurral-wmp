@@ -158,11 +158,20 @@ fun CatalogArtistScreen(nav: NavHostController, mbid: String, name: String) {
                         "Add to Library",
                         primaryEnabled = true,
                         onPrimary = {
-                            scope.launch { attempt("Added $artistName. Follow the downloads in Activity.") { Online.addArtist(mbid, artistName) } }
+                            scope.launch { attempt("Added $artistName and monitoring them. Follow the downloads in Activity.") { Online.addArtist(mbid, artistName) } }
                         },
                         canPreview = player != null && previews.any { it.streamUrl != null },
                         onPreview = { player?.playTracks(previews) },
                     )
+                }
+                shelves.forEach { (shelf, groups) ->
+                    item {
+                        Rail(shelf, groups) { group ->
+                            Tile(group.title, group.year, Online.link(group.cover), 140.dp, round = false) {
+                                nav.openAlbum(group.id, group.title, mbid, artistName)
+                            }
+                        }
+                    }
                 }
                 if (previews.isNotEmpty()) item { RailHeading("Popular songs") }
                 itemsIndexed(previews) { index, track ->
@@ -188,15 +197,6 @@ fun CatalogArtistScreen(nav: NavHostController, mbid: String, name: String) {
                             }
                         },
                     )
-                }
-                shelves.forEach { (shelf, groups) ->
-                    item {
-                        Rail(shelf, groups) { group ->
-                            Tile(group.title, group.year, Online.link(group.cover), 140.dp, round = false) {
-                                nav.openAlbum(group.id, group.title, mbid, artistName)
-                            }
-                        }
-                    }
                 }
                 item {
                     Rail("Similar artists", artist.similar.filter { !it.id.isNullOrBlank() }) { similar ->
