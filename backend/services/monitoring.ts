@@ -151,6 +151,14 @@ export function releaseMatchesRules(release: MonitoredRelease, rules: MonitorRul
   return statuses.length === 0 || statuses.includes("Official");
 }
 
+// An artist who only puts out singles would get nothing from rules that leave
+// singles out, so their singles stand in until the rules match something.
+export function withSinglesFallback(releases: MonitoredRelease[], rules: MonitorRules) {
+  if (rules.types.includes("single")) return rules;
+  if (releases.some((release) => releaseMatchesRules(release, rules))) return rules;
+  return { ...rules, types: [...rules.types, "single"] };
+}
+
 export const isStudioAlbum = (release: MonitoredRelease) =>
   lower(release?.type) === "album" && !(release.secondaryTypes?.length > 0);
 
@@ -268,9 +276,9 @@ export function legacyMonitorMode(effective: { rules: MonitorRules } | null | un
 }
 
 export async function listArtistReleases(artistMbid: string, rules: MonitorRules) {
-  return listArtistAlbums(artistMbid, {
-    only: (release) => releaseMatchesRules(release, rules),
-  });
+  const releases = await listArtistAlbums(artistMbid);
+  const effective = withSinglesFallback(releases, rules);
+  return releases.filter((release) => releaseMatchesRules(release, effective));
 }
 
 export async function refreshArtistMissingReleases(artistMbid: string, announced: string[]) {

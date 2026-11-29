@@ -2,6 +2,7 @@ import { randomUUID } from "node:crypto";
 import { Hono } from "hono";
 import { compress } from "hono/compress";
 import { matchedRoutes } from "hono/route";
+import { appApi } from "./middleware/appApi.ts";
 import { clientAddress } from "./middleware/clientAddress.ts";
 import { authenticate } from "./middleware/guards.ts";
 import { rateLimit } from "./middleware/rateLimit.ts";
@@ -62,6 +63,7 @@ export const app = new Hono<AppEnv>({ strict: false })
   .use(createRequestFailureLogger())
   .use(securityHeaders)
   .use(rateLimit({ windowMs: FIFTEEN_MINUTES, limit: 5000 }))
+  .use(appApi)
   .use(authenticate)
   .use("/api/auth/login", signInLimit)
   .use("/api/auth/pair", signInLimit)
