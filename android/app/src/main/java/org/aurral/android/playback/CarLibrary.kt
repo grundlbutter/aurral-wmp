@@ -27,9 +27,12 @@ import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.TimeoutCancellationException
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.guava.future
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withTimeout
+import kotlinx.coroutines.withTimeoutOrNull
 import org.aurral.android.AurralApp
 import org.aurral.android.R
 import org.aurral.android.api.Album
@@ -93,7 +96,10 @@ class CarLibrary : MediaLibrarySession.Callback {
         params: LibraryParams?,
     ): ListenableFuture<LibraryResult<ImmutableList<MediaItem>>> = scope.future {
         val items = try {
-            children(parentId)
+            // The car spins until it gets an answer, so a slow server counts as unreachable rather than hanging.
+            withTimeout(LIST_TIMEOUT_MS) { children(parentId) }
+        } catch (e: TimeoutCancellationException) {
+            offline(parentId)
         } catch (e: CancellationException) {
             throw e
         } catch (e: Exception) {
@@ -157,10 +163,14 @@ class CarLibrary : MediaLibrarySession.Callback {
         val cached = albumsCache
         if (cached != null && System.currentTimeMillis() - albumsCachedAt < CACHE_MS) return cached
         val all = mutableListOf<Album>()
-        while (true) {
+        val seen = HashSet<String>()
+        while (all.size < MAX_ALBUMS) {
             val page = api.albums(all.size, 500)
-            all += page
-            if (page.size < 500) break
+            // Stop on a short page, or on one that repeats albums already listed, so a server that ignores the
+            // offset can't keep this going forever.
+            val fresh = page.filter { seen.add(it.id) }
+            all += fresh
+            if (page.size < 500 || fresh.isEmpty()) break
         }
         albumsCache = all
         albumsCachedAt = System.currentTimeMillis()
@@ -177,7 +187,8 @@ class CarLibrary : MediaLibrarySession.Callback {
         val api = api()
         return when {
             parentId == "artists" -> {
-                val latest = latestCovers(api)
+                // Artists still list quickly with their own covers if the full album list is slow to come.
+                val latest = withTimeoutOrNull(COVERS_TIMEOUT_MS) { latestCovers(api) }.orEmpty()
                 api.artists().map {
                     folder("artist|${it.id}", it.name, ArtProvider.cover(latest[it.id] ?: it.coverArt), subtitle = albumsLabel(it.albumCount))
                 }
@@ -593,6 +604,9 @@ class CarLibrary : MediaLibrarySession.Callback {
         private const val CMD_REPEAT = "org.aurral.android.REPEAT"
         private const val STEADY_MS = 10_000L
         private const val CACHE_MS = 10 * 60_000L
+        private const val LIST_TIMEOUT_MS = 25_000L
+        private const val COVERS_TIMEOUT_MS = 8_000L
+        private const val MAX_ALBUMS = 50_000
 
         // Android Auto's content style and download status keys.
         private const val BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"

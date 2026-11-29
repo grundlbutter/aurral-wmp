@@ -2,6 +2,7 @@ package org.aurral.android.api
 
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
+import java.util.concurrent.TimeUnit
 import kotlinx.serialization.Serializable
 import kotlinx.serialization.json.Json
 import kotlinx.serialization.json.JsonObject
@@ -237,14 +238,21 @@ class SubsonicClient(private val account: Account, private val http: OkHttpClien
     /** Writes the song [id] at the chosen quality to [out]. */
     suspend fun download(id: String, out: OutputStream) = fetch(audio(id), out)
 
+    /** A cover gives up after 20 seconds, so a slow server can't hold the car's artwork forever. */
     suspend fun downloadCover(id: String, target: File) {
         val partial = File(target.path + ".part")
-        partial.outputStream().use { fetch(url("getCoverArt", "id" to id, "size" to "600"), it) }
-        if (!partial.renameTo(target)) partial.delete()
+        try {
+            partial.outputStream().use {
+                fetch(url("getCoverArt", "id" to id, "size" to "600"), it, http.newBuilder().callTimeout(20, TimeUnit.SECONDS).build())
+            }
+            if (!partial.renameTo(target)) partial.delete()
+        } finally {
+            partial.delete()
+        }
     }
 
-    private suspend fun fetch(url: HttpUrl, out: OutputStream) = withContext(Dispatchers.IO) {
-        http.newCall(request(url)).execute().use { response ->
+    private suspend fun fetch(url: HttpUrl, out: OutputStream, client: OkHttpClient = http) = withContext(Dispatchers.IO) {
+        client.newCall(request(url)).execute().use { response ->
             val type = response.header("Content-Type").orEmpty()
             if (!response.isSuccessful) throw SubsonicException("Download failed: HTTP ${response.code}", response.code)
             if (type.startsWith("text/") || type.contains("json")) {
