@@ -21,6 +21,7 @@ import androidx.media3.session.SessionCommand
 import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
+import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.CoroutineScope
@@ -77,7 +78,9 @@ class CarLibrary : MediaLibrarySession.Callback {
             putInt(PLAYABLE_HINT, STYLE_LIST)
         }
         val root = folder(ROOT, "Aurral", null)
-        return future { LibraryResult.ofItem(root, LibraryParams.Builder().setExtras(extras).build()) }
+        // Answered on the spot: Android Auto asks for the root on the main thread and waits there for it, so a
+        // future that needs the main thread to finish would never finish, and the whole app would freeze with it.
+        return Futures.immediateFuture(LibraryResult.ofItem(root, LibraryParams.Builder().setExtras(extras).build()))
     }
 
     override fun onGetItem(
@@ -85,7 +88,7 @@ class CarLibrary : MediaLibrarySession.Callback {
         browser: MediaSession.ControllerInfo,
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> =
-        future { LibraryResult.ofError(SessionError.ERROR_NOT_SUPPORTED) }
+        Futures.immediateFuture(LibraryResult.ofError(SessionError.ERROR_NOT_SUPPORTED))
 
     override fun onGetChildren(
         session: MediaLibrarySession,
@@ -436,11 +439,11 @@ class CarLibrary : MediaLibrarySession.Callback {
         mediaSession: MediaSession,
         controller: MediaSession.ControllerInfo,
         mediaItems: MutableList<MediaItem>,
-    ): ListenableFuture<MutableList<MediaItem>> = future {
+    ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
         mediaItems.map { item ->
             item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
-        }.toMutableList()
-    }
+        }.toMutableList(),
+    )
 
     /** A song for the queue, with its cover from [ArtProvider] so the car's player can show it full size. */
     private fun Listed.queued(): MediaItem {
@@ -480,7 +483,7 @@ class CarLibrary : MediaLibrarySession.Callback {
                 else -> Player.REPEAT_MODE_OFF
             }
         }
-        return future { SessionResult(SessionResult.RESULT_SUCCESS) }
+        return Futures.immediateFuture(SessionResult(SessionResult.RESULT_SUCCESS))
     }
 
     /** Keeps the buttons showing the player's state, however it was changed. */
@@ -524,8 +527,6 @@ class CarLibrary : MediaLibrarySession.Callback {
     }
 
     // ---- Items ----
-
-    private fun <T> future(block: suspend () -> T): ListenableFuture<T> = scope.future { block() }
 
     private fun icon(name: String): Uri = Uri.Builder()
         .scheme(ContentResolver.SCHEME_ANDROID_RESOURCE)
