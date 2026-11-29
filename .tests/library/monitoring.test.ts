@@ -492,6 +492,33 @@ test.each(["aurral", "readonly"])(
   },
 );
 
+test("an artist with only singles gets their singles under rules that leave singles out", async () => {
+  const singles = ["2019-05-01", "2024-02-01"].map((date, index) => ({
+    id: `a5555555-5555-4555-8555-55555555550${index + 1}`,
+    title: `Only Single ${index + 1}`,
+    type: "Single",
+    date,
+    artistMbid: otherArtistMbid,
+  }));
+  metadataState.otherReleases = singles;
+  const added = await addArtist(
+    { monitored: true },
+    { mbid: otherArtistMbid, name: "Other Artist" },
+  );
+  assert.equal(added.statusCode, 201);
+  assert.deepEqual(
+    added.body.artist.monitoring.releaseGroupIds,
+    singles.map((single) => single.id),
+  );
+
+  await addArtist();
+  const albums = await monitorWith(customRules({ types: ["album"] }));
+  assert.deepEqual(albums.body.monitoring.releaseGroupIds, [
+    releases.firstAlbum.id,
+    releases.secondAlbum.id,
+  ]);
+});
+
 test("custom rules choose release types and how much of the back catalogue to take", async () => {
   await addArtist();
 

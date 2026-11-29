@@ -79,6 +79,7 @@ import {
   refreshArtistMissingReleases,
   resolveArtistMonitoring,
   selectMonitoredReleases,
+  withSinglesFallback,
   type MonitorRules,
 } from "./monitoring.ts";
 import {
@@ -108,6 +109,7 @@ import { logger } from "./logger.ts";
 import {
   getAlbumByMbid as getMetadataAlbumByMbid,
   getArtistByMbid as getMetadataArtistByMbid,
+  getCachedArtistByMbid,
 } from "./providers/metadataProvider.ts";
 import { isSilenceTrack, isUnknownTitle } from "./trackMatching/titleText.ts";
 import { VARIOUS_ARTISTS_MBID, isVariousArtistsCredit } from "../../lib/artistCredit.ts";
@@ -1075,7 +1077,11 @@ export class LibraryManager {
     const skip = (release: AurralRelease, reason: ReleaseSkipReason) =>
       plan.skipped.push({ releaseGroupId: release.id, title: release.title, reason });
     const candidates = [];
-    for (const release of selectMonitoredReleases(releases, rules, effective)) {
+    for (const release of selectMonitoredReleases(
+      releases,
+      withSinglesFallback(releases, rules),
+      effective,
+    )) {
       const existing = libraryAlbumForReference(release.id);
       const override = existing ? getLibraryManagementEntry("album", Number(existing.id)) : null;
       if (exclusions.isAlbumExcluded(release.id)) skip(release, "excluded");
@@ -1526,6 +1532,7 @@ export class LibraryManager {
       const news = announced.get(mbid);
       if (news && (effective.rules.catalog !== "none" || effective.rules.newReleases)) {
         const exclusions = indexArtistExclusions(mbid);
+        const known = (await getCachedArtistByMbid(mbid))?.albums ?? [];
         const eligible = selectMonitoredReleases(
           news.map((release) => ({
             id: release.releaseGroupMbid,
@@ -1534,7 +1541,7 @@ export class LibraryManager {
             releaseStatuses: [],
             firstReleaseDate: release.releaseDate,
           })),
-          effective.rules,
+          known.length > 0 ? withSinglesFallback(known, effective.rules) : effective.rules,
           effective,
         ).filter((release) => {
           if (exclusions.isAlbumExcluded(release.id)) return false;
