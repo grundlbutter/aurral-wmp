@@ -185,6 +185,15 @@ class SubsonicClient(private val account: Account, private val http: OkHttpClien
             "offset" to offset.toString(),
         ).field("albumList2", AlbumList()).album
 
+    /** Albums in one of Subsonic's orders, such as "newest" (recently added). */
+    suspend fun albumList(type: String, offset: Int, size: Int): List<Album> =
+        call(
+            "getAlbumList2",
+            "type" to type,
+            "size" to size.toString(),
+            "offset" to offset.toString(),
+        ).field("albumList2", AlbumList()).album
+
     suspend fun playlists(): List<Playlist> = call("getPlaylists").field("playlists", PlaylistList()).playlist
 
     suspend fun playlist(id: String): Playlist =

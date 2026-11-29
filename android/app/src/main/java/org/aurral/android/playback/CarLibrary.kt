@@ -105,7 +105,7 @@ class CarLibrary : MediaLibrarySession.Callback {
     private suspend fun children(parentId: String): List<MediaItem> = when {
         parentId == ROOT -> listOf(
             folder(LIBRARY, "Library", icon("ic_car_albums")),
-            folder(SETTINGS, "Settings", icon("ic_car_settings"), listStyle = true),
+            folder(SETTINGS, "Settings", icon("ic_car_settings"), childrenAsList = true),
         )
         parentId == LIBRARY -> if (local) localHome() else serverHome()
         parentId == SETTINGS -> settings()
@@ -127,27 +127,71 @@ class CarLibrary : MediaLibrarySession.Callback {
 
     private fun api(): SubsonicClient = app.api() ?: throw SubsonicException("Sign in to Aurral on the phone first", 0)
 
-    private fun serverHome() = listOf(
-        folder("artists", "Artists", icon("ic_car_artists")),
-        folder("albums", "Albums", icon("ic_car_albums")),
-        folder("favorites", "Favorites", icon("ic_car_favorites"), listStyle = true),
-        folder("playlists", "Playlists", icon("ic_car_playlists"), listStyle = true),
-    )
+    /** The Library tiles show real covers: the newest albums, and the first playlist. */
+    private suspend fun serverHome(): List<MediaItem> {
+        val api = api()
+        val newest = answered { api.albumList("newest", 0, 2) }.orEmpty()
+        val playlist = answered { api.playlists() }?.firstOrNull { it.coverArt != null }
+        return listOf(
+            folder("artists", "Artists", ArtProvider.cover(newest.getOrNull(1)?.coverArt ?: newest.firstOrNull()?.coverArt) ?: icon("ic_car_artists")),
+            folder("albums", "Albums", ArtProvider.cover(newest.firstOrNull()?.coverArt) ?: icon("ic_car_albums")),
+            folder("favorites", "Favorites", icon("ic_car_favorites")),
+            folder("playlists", "Playlists", ArtProvider.cover(playlist?.coverArt) ?: icon("ic_car_playlists")),
+        )
+    }
+
+    /** Null when Aurral answered with an error; a failed connection still goes to Can't reach server. */
+    private suspend fun <T> answered(call: suspend () -> T): T? = try {
+        call()
+    } catch (e: SubsonicException) {
+        if (e.code == null) throw e
+        null
+    }
+
+    private var albumsCache: List<Album>? = null
+    private var albumsCachedAt = 0L
+
+    /** Every album, fetched once and reused for ten minutes: the artists grid needs each artist's latest cover. */
+    private suspend fun allAlbums(api: SubsonicClient): List<Album> {
+        val cached = albumsCache
+        if (cached != null && System.currentTimeMillis() - albumsCachedAt < CACHE_MS) return cached
+        val all = mutableListOf<Album>()
+        while (true) {
+            val page = api.albums(all.size, 500)
+            all += page
+            if (page.size < 500) break
+        }
+        albumsCache = all
+        albumsCachedAt = System.currentTimeMillis()
+        return all
+    }
+
+    /** Each artist's most recent album cover, by artist id. */
+    private suspend fun latestCovers(api: SubsonicClient): Map<String, String> =
+        allAlbums(api).filter { it.artistId != null && it.coverArt != null }
+            .groupBy { it.artistId!! }
+            .mapValues { (_, albums) -> albums.maxBy { it.year ?: 0 }.coverArt!! }
 
     private suspend fun serverChildren(parentId: String): List<MediaItem> {
         val api = api()
         return when {
-            parentId == "artists" -> api.artists().map {
-                folder("artist|${it.id}", it.name, ArtProvider.cover(it.coverArt), subtitle = albumsLabel(it.albumCount))
+            parentId == "artists" -> {
+                val latest = latestCovers(api)
+                api.artists().map {
+                    folder("artist|${it.id}", it.name, ArtProvider.cover(latest[it.id] ?: it.coverArt), subtitle = albumsLabel(it.albumCount))
+                }
             }
             parentId.startsWith("artist|") -> api.artist(parentId.removePrefix("artist|")).album
                 .sortedByDescending { it.year ?: 0 }
                 .map { albumFolder(it, showArtist = false) }
-            parentId == "albums" -> api.albums(0, 500).map { albumFolder(it, showArtist = true) }
+            parentId == "albums" -> allAlbums(api).map { albumFolder(it, showArtist = true) }
             parentId.startsWith("album|") -> songs(parentId, api.album(parentId.removePrefix("album|")).song, api)
-            parentId == "favorites" -> songs(parentId, api.starred().song, api)
+            parentId == "favorites" -> {
+                val starred = api.starred()
+                starred.album.map { albumFolder(it, showArtist = true) } + songs(parentId, starred.song, api)
+            }
             parentId == "playlists" -> api.playlists().map {
-                folder("playlist|${it.id}", it.name, ArtProvider.cover(it.coverArt), subtitle = "${it.songCount} songs", listStyle = true)
+                folder("playlist|${it.id}", it.name, ArtProvider.cover(it.coverArt), subtitle = "${it.songCount} songs")
             }
             parentId.startsWith("playlist|") -> songs(parentId, api.playlist(parentId.removePrefix("playlist|")).entry, api)
             else -> emptyList()
@@ -159,7 +203,6 @@ class CarLibrary : MediaLibrarySession.Callback {
         album.name,
         ArtProvider.cover(album.coverArt),
         subtitle = if (showArtist) album.artist else album.year?.toString(),
-        listStyle = true,
     )
 
     private suspend fun songs(parentId: String, list: List<Song>, api: SubsonicClient): List<MediaItem> {
@@ -183,16 +226,16 @@ class CarLibrary : MediaLibrarySession.Callback {
 
     private fun offline(parentId: String) = listOf(
         info("Can't reach server", "Music already playing keeps going", icon("ic_car_cloud_off")),
-        folder("$RETRY$parentId", "Retry", icon("ic_car_retry"), listStyle = true),
+        folder("$RETRY$parentId", "Retry", icon("ic_car_retry"), childrenAsList = true),
         folder(USE_PHONE, "Switch to on-device library", icon("ic_car_phone")),
     )
 
     private fun localHome() = listOf(
-        folder(TRY_SERVER, "On-device library", icon("ic_car_phone"), subtitle = "Tap to try the server again", listStyle = true),
+        folder(TRY_SERVER, "On-device library", icon("ic_car_phone"), subtitle = "Tap to try the server again", childrenAsList = true),
         folder("${LOCAL}artists", "Artists", icon("ic_car_artists")),
         folder("${LOCAL}albums", "Albums", icon("ic_car_albums")),
-        folder("${LOCAL}favorites", "Favorites", icon("ic_car_favorites"), listStyle = true),
-        folder("${LOCAL}playlists", "Playlists", icon("ic_car_playlists"), listStyle = true),
+        folder("${LOCAL}favorites", "Favorites", icon("ic_car_favorites")),
+        folder("${LOCAL}playlists", "Playlists", icon("ic_car_playlists")),
     )
 
     private val TrackEntity.artistKey get() = artistId ?: "local:$albumArtist"
@@ -203,7 +246,7 @@ class CarLibrary : MediaLibrarySession.Callback {
         val tracks = dao.allTracks()
         fun albums(of: List<TrackEntity>) = of.groupBy { it.albumKey }.map { (key, list) ->
             val first = list.first()
-            folder("${LOCAL}album|$key", first.album, ArtProvider.cover(first.coverArt), subtitle = first.albumArtist, listStyle = true)
+            folder("${LOCAL}album|$key", first.album, ArtProvider.cover(first.coverArt), subtitle = first.albumArtist)
         }.sortedBy { it.mediaMetadata.title.toString().lowercase() }
         fun ordered(list: List<TrackEntity>) = list.sortedWith(compareBy({ it.disc }, { it.track }))
         fun local(parent: String, list: List<TrackEntity>) =
@@ -217,7 +260,7 @@ class CarLibrary : MediaLibrarySession.Callback {
             node.startsWith("album|") -> local(node, ordered(tracks.filter { it.albumKey == node.removePrefix("album|") }))
             node == "favorites" -> local(node, dao.playlistTrackList(SyncWorker.KIND_FAVORITES))
             node == "playlists" -> dao.allPlaylists().filter { it.id != SyncWorker.KIND_FAVORITES }.map {
-                folder("${LOCAL}playlist|${it.id}", it.name, ArtProvider.cover(it.coverArt), listStyle = true)
+                folder("${LOCAL}playlist|${it.id}", it.name, ArtProvider.cover(it.coverArt))
             }
             node.startsWith("playlist|") -> local(node, dao.playlistTrackList(node.removePrefix("playlist|")))
             else -> emptyList()
@@ -302,16 +345,16 @@ class CarLibrary : MediaLibrarySession.Callback {
     private fun settings(): List<MediaItem> {
         val options = app.syncOptions.state.value
         return listOf(
-            folder("${SET}quality", "Quality", null, subtitle = qualityName(options.maxBitRate), listStyle = true),
-            folder("${SET}keep", "Keep songs I play", null, subtitle = onOff(options.keepPlayed), listStyle = true),
-            folder("${SET}mobile", "Save played songs on mobile data", null, subtitle = onOff(options.saveOnMobile), listStyle = true),
+            folder("${SET}quality", "Quality", null, subtitle = qualityName(options.maxBitRate), childrenAsList = true),
+            folder("${SET}keep", "Keep songs I play", null, subtitle = onOff(options.keepPlayed), childrenAsList = true),
+            folder("${SET}mobile", "Save played songs on mobile data", null, subtitle = onOff(options.saveOnMobile), childrenAsList = true),
         )
     }
 
     private fun options(setting: String): List<MediaItem> {
         val options = app.syncOptions.state.value
         fun choice(value: String, label: String, current: Boolean) =
-            folder("$CHOOSE$setting|$value", if (current) "✓  $label" else label, null, listStyle = true)
+            folder("$CHOOSE$setting|$value", if (current) "✓  $label" else label, null, childrenAsList = true)
         return when (setting) {
             "quality" -> QUALITIES.map { (kbps, label) -> choice(kbps.toString(), label, options.maxBitRate == kbps) }
             "keep" -> listOf(choice("on", "On", options.keepPlayed), choice("off", "Off", !options.keepPlayed))
@@ -368,15 +411,11 @@ class CarLibrary : MediaLibrarySession.Callback {
                 runCatching { children(parentId) }
                 songLists[parentId].orEmpty()
             }
-            val playable = songs.map { it.track }.filter { it.playUri != null }
-            val wanted = songs.getOrNull(index)?.track
+            val playable = songs.filter { it.track.playUri != null }
+            val wanted = songs.getOrNull(index)
             val start = if (shuffle) playable.indices.randomOrNull() ?: 0 else playable.indexOf(wanted).coerceAtLeast(0)
             mediaSession.player.shuffleModeEnabled = shuffle
-            MediaSession.MediaItemsWithStartPosition(
-                playable.map { track -> track.toMediaItem().let { item -> item.buildUpon().setUri(track.playUri).build() } },
-                start,
-                C.TIME_UNSET,
-            )
+            MediaSession.MediaItemsWithStartPosition(playable.map { it.queued() }, start, C.TIME_UNSET)
         }
     }
 
@@ -389,6 +428,16 @@ class CarLibrary : MediaLibrarySession.Callback {
         mediaItems.map { item ->
             item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
         }.toMutableList()
+    }
+
+    /** A song for the queue, with its cover from [ArtProvider] so the car's player can show it full size. */
+    private fun Listed.queued(): MediaItem {
+        val item = track.toMediaItem()
+        val art = ArtProvider.cover(coverArt) ?: item.mediaMetadata.artworkUri
+        return item.buildUpon()
+            .setUri(track.playUri)
+            .setMediaMetadata(item.mediaMetadata.buildUpon().setArtworkUri(art).setSubtitle(track.artist).build())
+            .build()
     }
 
     // ---- Shuffle and Repeat buttons ----
@@ -473,12 +522,11 @@ class CarLibrary : MediaLibrarySession.Callback {
         .appendPath(name)
         .build()
 
-    private fun folder(id: String, title: String, art: Uri?, subtitle: String? = null, listStyle: Boolean = false): MediaItem {
+    /** A folder whose folders show as large art tiles, or as a list with [childrenAsList]; songs are always a list. */
+    private fun folder(id: String, title: String, art: Uri?, subtitle: String? = null, childrenAsList: Boolean = false): MediaItem {
         val extras = Bundle().apply {
-            if (listStyle) {
-                putInt(BROWSABLE_HINT, STYLE_LIST)
-                putInt(PLAYABLE_HINT, STYLE_LIST)
-            }
+            putInt(BROWSABLE_HINT, if (childrenAsList) STYLE_LIST else STYLE_GRID)
+            putInt(PLAYABLE_HINT, STYLE_LIST)
         }
         return MediaItem.Builder()
             .setMediaId(id)
@@ -543,6 +591,7 @@ class CarLibrary : MediaLibrarySession.Callback {
         private const val CMD_SHUFFLE = "org.aurral.android.SHUFFLE"
         private const val CMD_REPEAT = "org.aurral.android.REPEAT"
         private const val STEADY_MS = 10_000L
+        private const val CACHE_MS = 10 * 60_000L
 
         // Android Auto's content style and download status keys.
         private const val BROWSABLE_HINT = "android.media.browse.CONTENT_STYLE_BROWSABLE_HINT"
