@@ -16,6 +16,7 @@ import kotlinx.coroutines.sync.withLock
 import org.aurral.android.AurralApp
 import org.aurral.android.data.SelectionEntity
 import org.aurral.android.sync.MusicFiles
+import org.aurral.android.sync.StorageLimit
 import org.aurral.android.sync.SyncWorker
 import org.aurral.android.sync.coverFile
 
@@ -78,6 +79,10 @@ object PlayedSongs {
             val whole = length > 0 && app.audioCache.isCached(key, 0, length)
             val metered = app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
             if (!whole && metered && !app.syncOptions.state.value.saveOnMobile) return
+            if (!StorageLimit.makeRoom(if (whole) length else song.size)) {
+                StorageLimit.block("Played songs aren't being kept because Aurral is at its storage limit. Raise it in Settings.")
+                return
+            }
             if (uri.getQueryParameter("maxBitRate") != null && !whole) app.audioCache.removeResource(key)
             val track = MusicFiles.save(app, song, song.artist) { out ->
                 val source = cachedSource().createDataSource()
@@ -94,7 +99,7 @@ object PlayedSongs {
                 }
             }
             dao.upsertTrack(track)
-            dao.upsertSelection(SelectionEntity(SyncWorker.KIND_SONG, id, "${song.artist} - ${song.name}"))
+            dao.upsertSelection(SelectionEntity(SyncWorker.KIND_PLAYED, id, "${song.artist} - ${song.name}"))
             song.coverArt?.let { cover ->
                 val file = coverFile(app, cover)
                 if (!file.exists()) runCatching { api.downloadCover(cover, file) }
@@ -106,6 +111,7 @@ object PlayedSongs {
     /** Saves a song when the player moves past it, reaches its end, or has loaded all of it. */
     class Listener(private val player: Player) : Player.Listener {
         override fun onMediaItemTransition(mediaItem: MediaItem?, reason: Int) {
+            mediaItem?.mediaId?.takeIf { it.isNotEmpty() && !it.startsWith("preview:") }?.let(StorageLimit::markPlayed)
             previous?.let(::save)
             previous = mediaItem
         }

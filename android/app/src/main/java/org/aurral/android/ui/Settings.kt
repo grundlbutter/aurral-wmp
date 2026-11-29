@@ -56,6 +56,14 @@ import androidx.navigation.NavHostController
 import androidx.work.WorkInfo
 import androidx.work.WorkManager
 import kotlinx.coroutines.launch
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.ui.text.input.KeyboardType
+import kotlinx.coroutines.sync.withLock
+import org.aurral.android.sync.StorageLimit
+import org.aurral.android.sync.gb
 import org.aurral.android.AurralApp
 import org.aurral.android.SyncOptions
 import org.aurral.android.data.SelectionEntity
@@ -83,7 +91,7 @@ fun SettingsScreen(nav: NavHostController) {
     val running = work.firstOrNull { it.state == WorkInfo.State.RUNNING }
     val waiting = running == null && work.any { it.state == WorkInfo.State.ENQUEUED && SyncScheduler.NOW in it.tags }
     val wholeLibrary = selections.any { it.kind == SyncWorker.KIND_LIBRARY }
-    val songs = selections.filter { it.kind == SyncWorker.KIND_SONG }
+    val songs = selections.filter { it.kind == SyncWorker.KIND_SONG || it.kind == SyncWorker.KIND_PLAYED }
     var showSongs by rememberSaveable { mutableStateOf(false) }
     var confirmClearSongs by remember { mutableStateOf(false) }
     var confirmSignOut by remember { mutableStateOf(false) }
@@ -204,6 +212,8 @@ fun SettingsScreen(nav: NavHostController) {
             item { Heading("Options") }
             item {
                 Card {
+                    StorageLimitSetting(tracks.values.sumOf { it.size })
+                    Divider()
                     BackgroundSetting()
                     Divider()
                     Toggle(
@@ -525,3 +535,110 @@ fun ResumeCompressPrompt() {
         },
     )
 }
+
+/** Storage limit in GB, 0 for none, with what Aurral uses now. Lowering it below that asks before removing anything. */
+@Composable
+private fun StorageLimitSetting(usedBytes: Long) {
+    val app = AurralApp.instance
+    val options by app.syncOptions.state.collectAsStateWithLifecycle()
+    var text by remember(options.storageLimitGb) { mutableStateOf(gbText(options.storageLimitGb)) }
+    var pending by remember { mutableStateOf<Pair<Float, StorageLimit.Trim>?>(null) }
+    val scope = rememberCoroutineScope()
+    val entered = text.trim().replace(',', '.').toFloatOrNull()
+    val valid = entered != null && entered >= 0f
+    val changed = valid && entered != options.storageLimitGb
+
+    fun apply(gb: Float) {
+        app.syncOptions.update { it.copy(storageLimitGb = gb) }
+        app.scope.launch {
+            SyncWorker.lock.withLock { StorageLimit.makeRoom(0) }
+            StorageLimit.clear()
+            if (gb == 0f || gb > options.storageLimitGb) SyncScheduler.syncNow(app)
+        }
+    }
+
+    Column(Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+        Text("Storage limit (GB)", color = Glass.Text)
+        Text(
+            if (options.storageLimitGb > 0f) {
+                "Using ${StorageLimit.format(usedBytes)} of ${options.storageLimitGb.gb()}"
+            } else {
+                "Using ${StorageLimit.format(usedBytes)}. 0 means no limit."
+            },
+            fontSize = 13.sp,
+            color = Glass.Muted,
+        )
+        Spacer(Modifier.height(8.dp))
+        Row(verticalAlignment = Alignment.CenterVertically) {
+            OutlinedTextField(
+                text,
+                { text = it },
+                Modifier.weight(1f),
+                singleLine = true,
+                isError = !valid,
+                suffix = { Text("GB", color = Glass.Muted) },
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedTextColor = Glass.Text,
+                    unfocusedTextColor = Glass.Text,
+                    focusedBorderColor = Glass.Aqua,
+                    unfocusedBorderColor = Glass.Line,
+                    cursorColor = Glass.Aqua,
+                ),
+            )
+            Spacer(Modifier.width(8.dp))
+            TextButton(
+                enabled = changed,
+                onClick = {
+                    val gb = entered ?: return@TextButton
+                    val limit = (gb * 1_000_000_000L).toLong()
+                    if (gb > 0f && usedBytes > limit) {
+                        scope.launch { pending = gb to StorageLimit.preview(limit) }
+                    } else {
+                        apply(gb)
+                    }
+                },
+            ) { Text("Set", color = if (changed) Glass.Sky else Glass.Subtle) }
+        }
+        Text(
+            "When full, songs kept only because you played them are removed first, oldest played first. " +
+                "Music you synced is never removed for space; new downloads wait instead.",
+            fontSize = 12.sp,
+            color = Glass.Subtle,
+        )
+    }
+
+    pending?.let { (gb, trim) ->
+        AlertDialog(
+            onDismissRequest = { pending = null },
+            containerColor = Glass.Panel,
+            titleContentColor = Glass.Text,
+            textContentColor = Glass.Muted,
+            title = { Text("Lower the limit to ${gb.gb()}?") },
+            text = {
+                Text(
+                    buildString {
+                        append("Aurral uses ${StorageLimit.format(usedBytes)} now. ")
+                        if (trim.songs > 0) {
+                            append("This removes ${trim.songs} songs that were kept because you played them (${StorageLimit.format(trim.bytes)}), least recently played first.")
+                        } else {
+                            append("No played-only songs can be removed.")
+                        }
+                        if (trim.stillOver > 0) {
+                            append(" Music you synced stays, so Aurral will still be ${StorageLimit.format(trim.stillOver)} over and new downloads will wait.")
+                        }
+                    },
+                )
+            },
+            confirmButton = {
+                TextButton(onClick = {
+                    pending = null
+                    apply(gb)
+                }) { Text(if (trim.songs > 0) "Remove and set" else "Set limit") }
+            },
+            dismissButton = { TextButton(onClick = { pending = null }) { Text("Cancel") } },
+        )
+    }
+}
+
+private fun gbText(gb: Float) = if (gb % 1f == 0f) gb.toInt().toString() else gb.toString()

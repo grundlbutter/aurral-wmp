@@ -156,6 +156,8 @@ data class SyncOptions(
     val maxBitRate: Int = 0,
     /** Off: on mobile data, a played song is kept only if it streamed whole, so keeping it costs no extra data. */
     val saveOnMobile: Boolean = true,
+    /** Most Aurral may store on the phone, in GB; 0 means no limit. */
+    val storageLimitGb: Float = 0f,
 )
 
 class SyncOptionsStore(context: Context) {
@@ -172,6 +174,7 @@ class SyncOptionsStore(context: Context) {
         lastResult = prefs.getString("lastResult", null),
         maxBitRate = prefs.getInt("maxBitRate", 0),
         saveOnMobile = prefs.getBoolean("saveOnMobile", true),
+        storageLimitGb = prefs.getFloat("storageLimitGb", 0f),
     )
 
     fun update(change: (SyncOptions) -> SyncOptions) {
@@ -185,6 +188,7 @@ class SyncOptionsStore(context: Context) {
             .putString("lastResult", next.lastResult)
             .putInt("maxBitRate", next.maxBitRate)
             .putBoolean("saveOnMobile", next.saveOnMobile)
+            .putFloat("storageLimitGb", next.storageLimitGb)
             .apply()
         _state.value = next
     }

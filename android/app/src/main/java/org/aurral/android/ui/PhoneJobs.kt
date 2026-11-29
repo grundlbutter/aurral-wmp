@@ -14,6 +14,7 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Compress
+import androidx.compose.material.icons.filled.Storage
 import androidx.compose.material.icons.filled.Sync
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
@@ -36,6 +37,7 @@ import androidx.work.WorkManager
 import org.aurral.android.AurralApp
 import org.aurral.android.sync.Compression
 import org.aurral.android.sync.PendingSync
+import org.aurral.android.sync.StorageLimit
 import org.aurral.android.sync.SyncScheduler
 
 /** Work running or waiting on this phone: the music sync and compressing. Shows nothing when both are idle. */
@@ -58,7 +60,8 @@ fun PhoneJobs() {
     val compressQueued = compressRunning == null && compressing.any { it.state == WorkInfo.State.ENQUEUED }
     val compressHeld = compressRunning == null && !compressQueued && compress.pending
     val waiting by PendingSync.state.collectAsStateWithLifecycle()
-    if (syncRunning == null && !syncQueued && compressRunning == null && !compressQueued && !compressHeld && waiting.isEmpty()) return
+    val full by StorageLimit.blocked.collectAsStateWithLifecycle()
+    if (syncRunning == null && !syncQueued && compressRunning == null && !compressQueued && !compressHeld && waiting.isEmpty() && full == null) return
 
     Column(Modifier.fillMaxWidth().padding(bottom = 4.dp)) {
         RailHeading("On this phone")
@@ -73,6 +76,11 @@ fun PhoneJobs() {
             )
         } else if (syncQueued) {
             JobCard(Icons.Filled.Sync, "Sync queued", if (options.wifiOnly) "Waiting for Wi-Fi" else "Starts when Android allows", null, running = false)
+        }
+        full?.let { message ->
+            JobCard(Icons.Filled.Storage, "Storage limit reached", message, null, running = false) {
+                TextButton(onClick = { StorageLimit.clear() }) { Text("Dismiss", color = Glass.Muted) }
+            }
         }
         waiting.forEach { wanted ->
             val name = if (wanted.kind == PendingSync.ALBUM) "${wanted.title} by ${wanted.artist}" else wanted.artist

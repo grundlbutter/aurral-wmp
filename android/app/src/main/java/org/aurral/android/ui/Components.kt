@@ -357,6 +357,7 @@ fun SongSyncButton(track: TrackUi) {
     if (confirm) {
         StopSyncDialog(track.title, onDismiss = { confirm = false }) {
             confirm = false
+            selectionChange(SyncWorker.KIND_PLAYED, track.id, name, false)
             selectionChange(SyncWorker.KIND_SONG, track.id, name, false)
         }
     }

@@ -137,9 +137,28 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             have == null || !exists(Uri.parse(have.uri))
         }
 
+        // Music no longer picked goes first, so the storage limit counts only what stays.
+        var removed = 0
+        if (app.syncOptions.state.value.removeUnselected) {
+            existing.values.filter { it.id !in plan.tracks }.forEach { track ->
+                runCatching { resolver.delete(Uri.parse(track.uri), null, null) }
+                dao.deleteTrack(track.id)
+                removed++
+            }
+        }
+
         var downloaded = 0
         var failed = 0
-        missing.forEachIndexed { index, planned ->
+        var full = 0
+        val maxKbps = app.syncOptions.state.value.maxBitRate
+        for ((index, planned) in missing.withIndex()) {
+            // Room for the song first: a capped stream is about its bitrate times its length.
+            val size = planned.song.size.takeIf { it > 0 } ?: (10L * 1024 * 1024)
+            val estimate = if (maxKbps > 0 && planned.song.duration > 0) minOf(size, maxKbps * 125L * planned.song.duration) else size
+            if (!StorageLimit.makeRoom(estimate)) {
+                full = missing.size - index
+                break
+            }
             val label = "${planned.song.artist} - ${planned.song.name}"
             setProgress(workDataOf("done" to index, "total" to missing.size, "current" to label))
             runCatching { setForeground(foreground(label, index, missing.size)) }
@@ -157,26 +176,26 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
             if (!file.exists()) runCatching { api.downloadCover(id, file) }
         }
 
-        var removed = 0
-        if (app.syncOptions.state.value.removeUnselected) {
-            existing.values.filter { it.id !in plan.tracks }.forEach { track ->
-                runCatching { resolver.delete(Uri.parse(track.uri), null, null) }
-                dao.deleteTrack(track.id)
-                removed++
-            }
-        }
-
         val onPhone = dao.allTracks().mapTo(HashSet()) { it.id }
         val entries = plan.playlists.flatMap { (playlist, ids) ->
             ids.filter { it in onPhone }.mapIndexed { position, id -> PlaylistTrackEntity(playlist.id, position, id) }
         }
         dao.replacePlaylists(plan.playlists.map { it.first }, entries)
 
+        if (full > 0) {
+            StorageLimit.block(
+                "$full songs weren't downloaded because Aurral is at its ${app.syncOptions.state.value.storageLimitGb.gb()} storage " +
+                    "limit. Raise the limit in Settings, or stop syncing something.",
+            )
+        } else {
+            StorageLimit.clear()
+        }
         return buildList {
             add("${plan.tracks.size} tracks selected")
             if (downloaded > 0) add("$downloaded downloaded")
             if (removed > 0) add("$removed removed")
             if (failed > 0) add("$failed couldn't be downloaded")
+            if (full > 0) add("storage limit reached, $full not downloaded")
         }.joinToString(", ")
     }
 
@@ -218,7 +237,7 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
                 } catch (e: SubsonicException) {
                     if (e.code != 70) throw e
                 }
-                KIND_SONG -> {
+                KIND_SONG, KIND_PLAYED -> {
                     val have = existing[selection.id]
                     if (have != null) {
                         plan.add(have.toSong(), have.albumArtist)
@@ -273,12 +292,17 @@ class SyncWorker(context: Context, params: WorkerParameters) : CoroutineWorker(c
         const val KIND_ALBUM = "album"
         const val KIND_ARTIST = "artist"
         const val KIND_SONG = "song"
+        /** A song kept only because it was played; the first to go when the storage limit needs room. */
+        const val KIND_PLAYED = "played"
         const val KIND_LIBRARY = "library"
         private const val NOTIFICATION_ID = 41
         /** Held while files are written or removed, by the sync and by saving played songs. */
         val lock = Mutex()
     }
 }
+
+/** "2.5 GB", without a trailing ".0". */
+fun Float.gb(): String = (if (this % 1f == 0f) toInt().toString() else toString()) + " GB"
 
 fun coverFile(context: Context, coverArt: String): File =
     File(context.filesDir, "covers").apply { mkdirs() }.resolve(md5(coverArt) + ".jpg")
