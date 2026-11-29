@@ -24,6 +24,7 @@ import androidx.media3.database.StandaloneDatabaseProvider
 import androidx.media3.datasource.cache.LeastRecentlyUsedCacheEvictor
 import androidx.media3.datasource.cache.SimpleCache
 
+@OptIn(UnstableApi::class)
 class AurralApp : Application(), ImageLoaderFactory {
     lateinit var accounts: AccountStore
         private set
@@ -80,7 +81,6 @@ class AurralApp : Application(), ImageLoaderFactory {
     }
 
     /** Songs streamed from Aurral, so a played song can be saved to the phone without downloading it again. */
-    @get:OptIn(UnstableApi::class)
     val audioCache: SimpleCache by lazy {
         SimpleCache(
             File(cacheDir, "audio"),

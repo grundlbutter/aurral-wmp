@@ -41,7 +41,9 @@ object SyncScheduler {
     const val NOW = "sync-now"
     private const val DAILY = "sync-daily"
 
-    private fun constraints(context: Context) = Constraints.Builder()
+    private fun constraints(context: Context) = constraintsBuilder(context).build()
+
+    private fun constraintsBuilder(context: Context) = Constraints.Builder()
         .setRequiredNetworkType(
             if ((context.applicationContext as AurralApp).syncOptions.state.value.wifiOnly) {
                 NetworkType.UNMETERED
@@ -50,7 +52,6 @@ object SyncScheduler {
             },
         )
         .setRequiresStorageNotLow(true)
-        .build()
 
     /**
      * A sync asked for now. Expedited, so Android runs it promptly and lets it start while the app is in the
@@ -79,7 +80,7 @@ object SyncScheduler {
         if (app.syncOptions.state.value.daily && app.accounts.state.value != null) {
             // The daily sync can wait for a better moment, so it also waits until the battery isn't low.
             val request = PeriodicWorkRequestBuilder<SyncWorker>(1, TimeUnit.DAYS)
-                .setConstraints(Constraints.Builder(constraints(context)).setRequiresBatteryNotLow(true).build())
+                .setConstraints(constraintsBuilder(context).setRequiresBatteryNotLow(true).build())
                 .addTag(TAG)
                 .build()
             work.enqueueUniquePeriodicWork(DAILY, ExistingPeriodicWorkPolicy.UPDATE, request)

@@ -134,7 +134,7 @@ object BrowserLink {
 fun SignInScreen(onDone: () -> Unit, onBack: (() -> Unit)? = null) {
     val app = AurralApp.instance
     val context = LocalContext.current
-    val existing = app.accounts.state.value
+    val existing = remember { app.accounts.state.value }
     var url by remember { mutableStateOf(existing?.serverUrl.orEmpty()) }
     var username by remember { mutableStateOf(existing?.username.orEmpty()) }
     var password by remember { mutableStateOf(existing?.password.orEmpty()) }

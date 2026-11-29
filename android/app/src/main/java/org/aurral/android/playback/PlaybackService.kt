@@ -103,6 +103,7 @@ class PlaybackService : MediaLibraryService() {
 }
 
 /** Counts a play once half the track (or four minutes) has been heard. */
+@OptIn(UnstableApi::class)
 private class ScrobbleListener(private val player: Player) : Player.Listener {
     override fun onPositionDiscontinuity(
         oldPosition: Player.PositionInfo,

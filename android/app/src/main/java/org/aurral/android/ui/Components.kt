@@ -38,6 +38,8 @@ import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.compositionLocalOf
 import androidx.compose.runtime.getValue
+import androidx.annotation.OptIn
+import androidx.media3.common.util.UnstableApi
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
@@ -86,6 +88,7 @@ data class TrackUi(
     val playUri get() = localUri ?: streamUrl
     val onPhone get() = localUri != null
 
+    @OptIn(UnstableApi::class)
     fun toMediaItem(): MediaItem = MediaItem.Builder()
         .setMediaId(id)
         .setRequestMetadata(MediaItem.RequestMetadata.Builder().setMediaUri(playUri?.let(Uri::parse)).build())
@@ -365,7 +368,8 @@ fun SongSyncButton(track: TrackUi) {
 
 @Composable
 private fun StopSyncDialog(name: String, onDismiss: () -> Unit, onConfirm: () -> Unit) {
-    val removes = AurralApp.instance.syncOptions.state.value.removeUnselected
+    val options by AurralApp.instance.syncOptions.state.collectAsStateWithLifecycle()
+    val removes = options.removeUnselected
     AlertDialog(
         onDismissRequest = onDismiss,
         containerColor = Glass.Panel,

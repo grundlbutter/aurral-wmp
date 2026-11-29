@@ -18,6 +18,7 @@ import androidx.media3.session.MediaLibraryService.LibraryParams
 import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import androidx.media3.session.MediaSession
 import androidx.media3.session.SessionCommand
+import androidx.media3.session.SessionError
 import androidx.media3.session.SessionResult
 import com.google.common.collect.ImmutableList
 import com.google.common.util.concurrent.ListenableFuture
@@ -81,7 +82,7 @@ class CarLibrary : MediaLibrarySession.Callback {
         browser: MediaSession.ControllerInfo,
         mediaId: String,
     ): ListenableFuture<LibraryResult<MediaItem>> =
-        future { LibraryResult.ofError(LibraryResult.RESULT_ERROR_NOT_SUPPORTED) }
+        future { LibraryResult.ofError(SessionError.ERROR_NOT_SUPPORTED) }
 
     override fun onGetChildren(
         session: MediaLibrarySession,
