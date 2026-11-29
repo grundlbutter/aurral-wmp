@@ -76,6 +76,8 @@ object PlayedSongs {
             // first byte for byte, so a partly cached one is fetched whole instead of patched.
             val length = ContentMetadata.getContentLength(app.audioCache.getContentMetadata(key))
             val whole = length > 0 && app.audioCache.isCached(key, 0, length)
+            val metered = app.getSystemService(android.net.ConnectivityManager::class.java)?.isActiveNetworkMetered == true
+            if (!whole && metered && !app.syncOptions.state.value.saveOnMobile) return
             if (uri.getQueryParameter("maxBitRate") != null && !whole) app.audioCache.removeResource(key)
             val track = MusicFiles.save(app, song, song.artist) { out ->
                 val source = cachedSource().createDataSource()

@@ -154,6 +154,8 @@ data class SyncOptions(
     val lastResult: String? = null,
     /** Highest bitrate in kbps for streaming, syncing and kept songs; 0 for the original files. */
     val maxBitRate: Int = 0,
+    /** Off: on mobile data, a played song is kept only if it streamed whole, so keeping it costs no extra data. */
+    val saveOnMobile: Boolean = true,
 )
 
 class SyncOptionsStore(context: Context) {
@@ -169,6 +171,7 @@ class SyncOptionsStore(context: Context) {
         lastSyncAt = prefs.getLong("lastSyncAt", 0),
         lastResult = prefs.getString("lastResult", null),
         maxBitRate = prefs.getInt("maxBitRate", 0),
+        saveOnMobile = prefs.getBoolean("saveOnMobile", true),
     )
 
     fun update(change: (SyncOptions) -> SyncOptions) {
@@ -181,6 +184,7 @@ class SyncOptionsStore(context: Context) {
             .putLong("lastSyncAt", next.lastSyncAt)
             .putString("lastResult", next.lastResult)
             .putInt("maxBitRate", next.maxBitRate)
+            .putBoolean("saveOnMobile", next.saveOnMobile)
             .apply()
         _state.value = next
     }

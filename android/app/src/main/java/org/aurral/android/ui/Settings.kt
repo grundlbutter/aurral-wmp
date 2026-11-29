@@ -212,6 +212,12 @@ fun SettingsScreen(nav: NavHostController) {
                         options.keepPlayed,
                     ) { on -> setOption { it.copy(keepPlayed = on) } }
                     Divider()
+                    Toggle(
+                        "Save played songs on mobile data",
+                        "Off: on mobile data, only songs that finished streaming are kept, so it costs no extra data",
+                        options.saveOnMobile,
+                    ) { on -> setOption { it.copy(saveOnMobile = on) } }
+                    Divider()
                     Toggle("Sync only on Wi-Fi", "Synced artists, albums and playlists wait for Wi-Fi", options.wifiOnly) { on ->
                         setOption { it.copy(wifiOnly = on) }
                     }

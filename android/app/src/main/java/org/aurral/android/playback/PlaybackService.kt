@@ -10,7 +10,8 @@ import androidx.media3.common.MediaItem
 import androidx.media3.common.Player
 import androidx.media3.exoplayer.ExoPlayer
 import androidx.media3.session.MediaSession
-import androidx.media3.session.MediaSessionService
+import androidx.media3.session.MediaLibraryService
+import androidx.media3.session.MediaLibraryService.MediaLibrarySession
 import com.google.common.util.concurrent.Futures
 import com.google.common.util.concurrent.ListenableFuture
 import com.google.common.util.concurrent.MoreExecutors
@@ -30,8 +31,10 @@ import org.aurral.android.ui.MainActivity
 import java.io.IOException
 
 @OptIn(UnstableApi::class)
-class PlaybackService : MediaSessionService() {
-    private var session: MediaSession? = null
+/** Plays music for the app, the notification and Android Auto, whose browsing [CarLibrary] answers. */
+class PlaybackService : MediaLibraryService() {
+    private var session: MediaLibrarySession? = null
+    private var car: CarLibrary? = null
 
     override fun onCreate() {
         super.onCreate()
@@ -68,24 +71,16 @@ class PlaybackService : MediaSessionService() {
             Intent(this, MainActivity::class.java),
             PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT,
         )
-        session = MediaSession.Builder(this, player)
+        val callback = CarLibrary()
+        player.addListener(callback.buttonUpdater)
+        car = callback
+        session = MediaLibrarySession.Builder(this, player, callback)
             .setSessionActivity(openApp)
             .setBitmapLoader(
                 DataSourceBitmapLoader(MoreExecutors.listeningDecorator(Executors.newSingleThreadExecutor()), dataSources),
             )
-            .setCallback(object : MediaSession.Callback {
-                // Controllers only pass requestMetadata across, so the playable URI travels there.
-                override fun onAddMediaItems(
-                    mediaSession: MediaSession,
-                    controller: MediaSession.ControllerInfo,
-                    mediaItems: MutableList<MediaItem>,
-                ): ListenableFuture<MutableList<MediaItem>> = Futures.immediateFuture(
-                    mediaItems.map { item ->
-                        item.requestMetadata.mediaUri?.let { item.buildUpon().setUri(it).build() } ?: item
-                    }.toMutableList(),
-                )
-            })
             .build()
+            .also { callback.session = it }
     }
 
     override fun onGetSession(controllerInfo: MediaSession.ControllerInfo) = session
@@ -96,6 +91,8 @@ class PlaybackService : MediaSessionService() {
     }
 
     override fun onDestroy() {
+        car?.release()
+        car = null
         session?.run {
             player.release()
             release()
