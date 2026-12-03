@@ -37,6 +37,7 @@ let playlistEdits = 0;
 
 export const scenarios: Scenario[] = [
   { name: "app shell", requests: () => ["/api/health/bootstrap", "/api/auth/me"] },
+  { name: "health status", requests: () => ["/api/health/status"] },
   {
     name: "library home",
     random: true,

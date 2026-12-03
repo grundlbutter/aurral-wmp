@@ -1,0 +1,10 @@
+pytest-homeassistant-custom-component
+# mobile_app's dependencies, for the blueprint test
+PyTurboJPEG
+hassil
+home-assistant-intents
+gazetteer-matcher
+mutagen
+ha-ffmpeg
+pymicro-vad
+pyspeex-noise
