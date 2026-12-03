@@ -1,0 +1,52 @@
+{
+  "config": {
+    "step": {
+      "user": {
+        "title": "Connect to Aurral",
+        "description": "Use the LAN address Aurral listens on, not the public address behind your sign-in proxy.",
+        "data": {
+          "url": "Aurral URL",
+          "api_key": "API key"
+        },
+        "data_description": {
+          "url": "For example http://192.168.0.12:3001",
+          "api_key": "From Aurral: Settings > Profile > API key"
+        }
+      },
+      "reauth_confirm": {
+        "title": "Update the Aurral API key",
+        "description": "Aurral rejected the saved API key, likely because it was rotated. Paste the current key from Settings > Profile.",
+        "data": {
+          "api_key": "API key"
+        }
+      }
+    },
+    "error": {
+      "cannot_connect": "Could not reach Aurral at that address.",
+      "invalid_auth": "Aurral rejected that API key."
+    },
+    "abort": {
+      "already_configured": "This Aurral server is already set up.",
+      "reauth_successful": "The API key was updated."
+    }
+  },
+  "entity": {
+    "binary_sensor": {
+      "online": { "name": "Online" }
+    },
+    "sensor": {
+      "health": {
+        "name": "Health",
+        "state": {
+          "ok": "OK",
+          "degraded": "Degraded",
+          "unreachable": "Unreachable"
+        }
+      },
+      "up_since": { "name": "Up since" },
+      "artists": { "name": "Artists", "unit_of_measurement": "artists" },
+      "albums": { "name": "Albums", "unit_of_measurement": "albums" },
+      "tracks": { "name": "Songs", "unit_of_measurement": "songs" }
+    }
+  }
+}

@@ -7,6 +7,14 @@
     "bytes": 1663,
     "scans": []
   },
+  "health status": {
+    "queries": {
+      "cold": 34,
+      "warm": 29
+    },
+    "bytes": 201,
+    "scans": []
+  },
   "library home": {
     "queries": {
       "cold": 127,

@@ -23,6 +23,7 @@ import { isGoogleLoginEnabled } from "../services/googleAuth.ts";
 import { getDiscoveryCache } from "../services/discovery/index.ts";
 import { getDiscoveryStatus } from "../services/discovery/userDiscovery.ts";
 import { getCachedArtistCount } from "../services/libraryManager.ts";
+import { getLibraryPage } from "../services/libraryQueryService.ts";
 import { logger } from "../services/logger.ts";
 import { resolveDownloadRoot } from "../services/downloadPaths.ts";
 import { getFilesystemBrowseRoots } from "../services/downloadFolderConfig.ts";
@@ -348,6 +349,48 @@ function buildBootstrapPayload(req: CredentialRequest) {
   return payload;
 }
 
+function checkDatabase() {
+  try {
+    db.prepare("SELECT 1").get();
+    return "ok";
+  } catch {
+    return "fail";
+  }
+}
+
+async function checkLibraryFolder() {
+  const root = resolveDownloadRoot();
+  if (!root) return "not_configured";
+  try {
+    await fs.access(root, fs.constants.R_OK | fs.constants.W_OK);
+    return "ok";
+  } catch {
+    return "fail";
+  }
+}
+
+const countLibrary = (kind: "artists" | "albums" | "tracks") =>
+  getLibraryPage({ kind, pageSize: 1, availableOnly: true }).total;
+
+async function buildStatusSummary() {
+  const checks = { database: checkDatabase(), libraryFolder: await checkLibraryFolder() };
+  return {
+    status: Object.values(checks).includes("fail") ? "degraded" : "ok",
+    version: APP_VERSION,
+    startedAt: new Date(STARTED_AT).toISOString(),
+    uptimeSeconds: Math.max(0, Math.floor((Date.now() - STARTED_AT) / 1000)),
+    checks,
+    library:
+      checks.database === "ok"
+        ? {
+            artists: countLibrary("artists"),
+            albums: countLibrary("albums"),
+            tracks: countLibrary("tracks"),
+          }
+        : null,
+  };
+}
+
 export default new Hono<AppEnv>()
   .basePath("/health")
   .get("/live", noCache, (c) => c.json({ status: "ok" }, 200))
@@ -405,6 +448,7 @@ export default new Hono<AppEnv>()
       return c.json({ error: "Internal server error" }, 500);
     }
   })
+  .get("/status", requireAuth, noCache, async (c) => c.json(await buildStatusSummary(), 200))
   .get("/ws", requireAuth, noCache, (c) => {
     try {
       return c.json(websocketService.getStats(), 200);

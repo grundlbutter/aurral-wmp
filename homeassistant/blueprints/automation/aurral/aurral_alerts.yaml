@@ -1,0 +1,139 @@
+blueprint:
+  name: Aurral alerts
+  description: >-
+    Push a notification to a phone running the Home Assistant Companion app
+    when Aurral stops answering, reports a failed health check, restarts, or
+    recovers.
+  domain: automation
+  source_url: https://github.com/grundlbutter/aurral-wmp/blob/main/homeassistant/blueprints/automation/aurral/aurral_alerts.yaml
+  input:
+    health_sensor:
+      name: Aurral health sensor
+      selector:
+        entity:
+          filter:
+            - integration: aurral
+              domain: sensor
+              device_class: enum
+    up_since_sensor:
+      name: Aurral "Up since" sensor
+      selector:
+        entity:
+          filter:
+            - integration: aurral
+              domain: sensor
+              device_class: timestamp
+    phone:
+      name: Phone
+      description: The phone to notify, as registered by the Companion app.
+      selector:
+        device:
+          filter:
+            - integration: mobile_app
+    grace_minutes:
+      name: Grace period
+      description: How long a problem must last before you're notified.
+      default: 5
+      selector:
+        number:
+          min: 1
+          max: 60
+          unit_of_measurement: minutes
+    notify_restarts:
+      name: Notify on restart
+      description: Tell you when Aurral restarted between two checks.
+      default: true
+      selector:
+        boolean:
+    notify_recovery:
+      name: Notify on recovery
+      description: Tell you when Aurral is healthy again after an alert.
+      default: true
+      selector:
+        boolean:
+
+mode: queued
+
+variables:
+  health_sensor: !input health_sensor
+  grace_minutes: !input grace_minutes
+  notify_restarts: !input notify_restarts
+  notify_recovery: !input notify_recovery
+
+triggers:
+  - trigger: state
+    entity_id: !input health_sensor
+    to: unreachable
+    for:
+      minutes: !input grace_minutes
+    id: down
+  - trigger: state
+    entity_id: !input health_sensor
+    to: degraded
+    for:
+      minutes: !input grace_minutes
+    id: degraded
+  - trigger: state
+    entity_id: !input health_sensor
+    from:
+      - unreachable
+      - degraded
+    to: ok
+    id: recovered
+  - trigger: state
+    entity_id: !input up_since_sensor
+    id: restarted
+
+conditions:
+  - condition: template
+    value_template: >-
+      {% if trigger.id == 'recovered' %}
+        {{ notify_recovery and
+           (trigger.to_state.last_changed - trigger.from_state.last_changed).total_seconds()
+             >= grace_minutes * 60 }}
+      {% elif trigger.id == 'restarted' %}
+        {{ notify_restarts
+           and trigger.from_state is not none
+           and trigger.from_state.state not in ['unknown', 'unavailable']
+           and trigger.to_state.state not in ['unknown', 'unavailable']
+           and trigger.from_state.state != trigger.to_state.state }}
+      {% else %}
+        true
+      {% endif %}
+
+actions:
+  - variables:
+      failed_checks: >-
+        {% set checks = [] %}
+        {% if state_attr(health_sensor, 'library_folder_check') == 'fail' %}
+          {% set checks = checks + ['the Library folder can’t be read or written (is the media share mounted?)'] %}
+        {% endif %}
+        {% if state_attr(health_sensor, 'database_check') == 'fail' %}
+          {% set checks = checks + ['the database isn’t answering'] %}
+        {% endif %}
+        {{ checks | join('; ') if checks else 'a health check failed' }}
+      title: >-
+        {{ {'down': 'Aurral is down',
+            'degraded': 'Aurral needs attention',
+            'recovered': 'Aurral is back',
+            'restarted': 'Aurral restarted'}[trigger.id] }}
+      message: >-
+        {% if trigger.id == 'down' %}
+          Aurral hasn’t answered for {{ grace_minutes }} minutes.
+        {% elif trigger.id == 'degraded' %}
+          {{ failed_checks[0] | upper }}{{ failed_checks[1:] }}.
+        {% elif trigger.id == 'recovered' %}
+          All checks pass again.
+        {% else %}
+          Aurral restarted at {{ as_timestamp(trigger.to_state.state) | timestamp_custom('%H:%M') }}.
+        {% endif %}
+  - domain: mobile_app
+    type: notify
+    device_id: !input phone
+    title: "{{ title }}"
+    message: "{{ message }}"
+    data:
+      tag: aurral-health
+      channel: Aurral alerts
+      priority: high
+      ttl: 0
