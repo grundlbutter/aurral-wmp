@@ -122,6 +122,7 @@ test("listening mixes rank Library tracks by when and how often they were played
   );
 
   const radio = mixes.find((mix) => mix.id.startsWith("radio-"))!;
+  vi.spyOn(Date, "now").mockReturnValue(NOW);
   const cover = await browse.getBrowseCover(testUser(userId), "mix", radio.id);
   assert.deepEqual(cover, {
     title: "Boards Radio",
@@ -135,7 +136,6 @@ test("listening mixes rank Library tracks by when and how often they were played
   assert.equal(drawn, reused);
   assert.ok((await fs.stat(drawn)).size > 0);
 
-  vi.spyOn(Date, "now").mockReturnValue(NOW);
   const enqueue = vi.spyOn(operations.playlistOperationQueue, "enqueuePayload");
   await browse.saveBrowsePlaylist(testUser(userId), "mix", "on-repeat");
   assert.partialDeepStrictEqual(enqueue.mock.calls[0]?.[0], {
